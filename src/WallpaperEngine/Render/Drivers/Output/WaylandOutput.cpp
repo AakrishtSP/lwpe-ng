@@ -19,9 +19,10 @@ void WaylandOutput::updateViewports () {
 
 	m_viewports[o->name] = o;
 
-	fullw = fullw + glm::ivec2 { o->size.x * o->scale, 0 };
-	if (o->size.y * o->scale > fullw.y) {
-	    fullw.y = o->size.y * o->scale;
+	fullw = fullw + glm::ivec2 { o->viewport.z > 0 ? o->viewport.z : o->size.x * o->scale, 0 };
+	const int outputHeight = o->viewport.w > 0 ? o->viewport.w : o->size.y * o->scale;
+	if (outputHeight > fullw.y) {
+	    fullw.y = outputHeight;
 	}
     }
 

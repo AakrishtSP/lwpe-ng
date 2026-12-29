@@ -214,11 +214,25 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     nameA << "_rt_imageLayerComposite_" << this->getImage ().id << "_a";
     nameB << "_rt_imageLayerComposite_" << this->getImage ().id << "_b";
 
+    // Composite at the rendered pixel density (the scene renders at the output resolution; the
+    // authored image size is in scene units, which can be thousands of pixels larger)
+    glm::vec2 compositeSize = size;
+    const auto& camera = scene.getCamera ();
+    if (scene.getRenderWidth () > 0 && scene.getRenderHeight () > 0 && camera.getVisibleWidth () > 0.0f
+	&& camera.getVisibleHeight () > 0.0f) {
+	const float scaleX = scene.getRenderWidth () / camera.getVisibleWidth ();
+	const float scaleY = scene.getRenderHeight () / camera.getVisibleHeight ();
+	compositeSize.x = std::max (1.0f, std::round (size.x * scaleX));
+	compositeSize.y = std::max (1.0f, std::round (size.y * scaleY));
+    }
+
     this->m_currentMainFBO = this->m_mainFBO = scene.create (
-	nameA.str (), TextureFormat_ARGB8888, this->m_texture->getFlags (), 1, { size.x, size.y }, { size.x, size.y }
+	nameA.str (), TextureFormat_ARGB8888, this->m_texture->getFlags (), 1, { compositeSize.x, compositeSize.y },
+	{ compositeSize.x, compositeSize.y }
     );
     this->m_currentSubFBO = this->m_subFBO = scene.create (
-	nameB.str (), TextureFormat_ARGB8888, this->m_texture->getFlags (), 1, { size.x, size.y }, { size.x, size.y }
+	nameB.str (), TextureFormat_ARGB8888, this->m_texture->getFlags (), 1, { compositeSize.x, compositeSize.y },
+	{ compositeSize.x, compositeSize.y }
     );
 
     // build a list of vertices, these might need some change later (or maybe invert the camera)

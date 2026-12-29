@@ -8,9 +8,11 @@
 #define namespace _namespace
 #define static
 extern "C" {
+#include "fractional-scale-v1-protocol.h"
 #include "wlr-layer-shell-unstable-v1-protocol.h"
 #include "xdg-output-unstable-v1-protocol.h"
 #include "xdg-shell-protocol.h"
+#include "viewporter-protocol.h"
 #include <linux/input-event-codes.h>
 }
 #undef class
@@ -70,7 +72,9 @@ static void handlePointerMotion (
     const double viewportHeight = static_cast<double> (driver->viewportInFocus->size.y);
     y = viewportHeight - y;
 
-    driver->viewportInFocus->mousePos = { x * driver->viewportInFocus->scale, y * driver->viewportInFocus->scale };
+    driver->viewportInFocus->mousePos = {
+	x * driver->viewportInFocus->bufferScaleFactor (), y * driver->viewportInFocus->bufferScaleFactor ()
+    };
 }
 
 static void handlePointerButton (
@@ -135,6 +139,13 @@ handleGlobal (void* data, struct wl_registry* registry, uint32_t name, const cha
 	    wl_registry_bind (registry, name, &zxdg_output_manager_v1_interface, std::min (version, 3u))
 	);
 	driver->onXdgOutputManagerBound ();
+    } else if (strcmp (interface, wp_fractional_scale_manager_v1_interface.name) == 0) {
+	driver->getWaylandContext ()->fractionalScaleManager = static_cast<wp_fractional_scale_manager_v1*> (
+	    wl_registry_bind (registry, name, &wp_fractional_scale_manager_v1_interface, 1)
+	);
+    } else if (strcmp (interface, wp_viewporter_interface.name) == 0) {
+	driver->getWaylandContext ()->viewporter
+	    = static_cast<wp_viewporter*> (wl_registry_bind (registry, name, &wp_viewporter_interface, 1));
     }
 }
 

@@ -2,9 +2,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "WallpaperEngine/Render/WallpaperState.h"
+#include "WallpaperEngine/Render/Wallpapers/SceneRenderViewport.h"
 
 using WallpaperEngine::Render::TextureFlags_ClampUVs;
 using WallpaperEngine::Render::WallpaperState;
+using WallpaperEngine::Render::Wallpapers::computeSceneRenderViewport;
 
 namespace {
 void update (WallpaperState& state, int width, int height, int projectionWidth, int projectionHeight) {
@@ -30,6 +32,50 @@ TEST_CASE ("Wallpaper scaling: 16:9 scene on a 16:10 screen clips instead of sme
     CHECK (defUVs.uend == fillUVs.uend);
     CHECK (defUVs.vstart == fillUVs.vstart);
     CHECK (defUVs.vend == fillUVs.vend);
+}
+
+TEST_CASE ("Scene render viewport: 16:9 scene on 16:10 output renders at output pixels and crops sides") {
+    const auto fill = computeSceneRenderViewport (
+	3840, 2160, 2560, 1600, WallpaperState::TextureUVsScaling::ZoomFillUVs
+    );
+    CHECK (fill.renderWidth == 2560);
+    CHECK (fill.renderHeight == 1600);
+    CHECK (fill.visibleWidth == Catch::Approx (3456.0f));
+    CHECK (fill.visibleHeight == Catch::Approx (2160.0f));
+
+    const auto def = computeSceneRenderViewport (
+	3840, 2160, 2560, 1600, WallpaperState::TextureUVsScaling::DefaultUVs
+    );
+    CHECK (def.renderWidth == 2560);
+    CHECK (def.renderHeight == 1600);
+    CHECK (def.visibleWidth == Catch::Approx (3456.0f));
+    CHECK (def.visibleHeight == Catch::Approx (2160.0f));
+
+    const auto fit = computeSceneRenderViewport (
+	3840, 2160, 2560, 1600, WallpaperState::TextureUVsScaling::ZoomFitUVs
+    );
+    CHECK (fit.renderWidth == 2560);
+    CHECK (fit.renderHeight == 1440);
+    CHECK (fit.visibleWidth == Catch::Approx (3840.0f));
+    CHECK (fit.visibleHeight == Catch::Approx (2160.0f));
+
+    // stretch keeps the whole authored scene without cropping
+    const auto stretch = computeSceneRenderViewport (
+	3840, 2160, 2560, 1600, WallpaperState::TextureUVsScaling::StretchUVs
+    );
+    CHECK (stretch.renderWidth == 2560);
+    CHECK (stretch.renderHeight == 1600);
+    CHECK (stretch.visibleWidth == Catch::Approx (3840.0f));
+    CHECK (stretch.visibleHeight == Catch::Approx (2160.0f));
+
+    // wider than the scene: crop top and bottom instead
+    const auto wide = computeSceneRenderViewport (
+	3840, 2160, 3440, 1440, WallpaperState::TextureUVsScaling::ZoomFillUVs
+    );
+    CHECK (wide.renderWidth == 3440);
+    CHECK (wide.renderHeight == 1440);
+    CHECK (wide.visibleWidth == Catch::Approx (3840.0f));
+    CHECK (wide.visibleHeight == Catch::Approx (1607.44f).margin (0.01f));
 }
 
 TEST_CASE ("Wallpaper scaling: fit samples the whole texture, CWallpaper letterboxes it") {

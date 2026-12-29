@@ -992,8 +992,11 @@ void CPass::setupUniforms () {
     this->addUniform ("g_PointerPositionLast", scene.getMousePositionLast ());
     this->addUniform ("g_EffectTextureProjectionMatrix", glm::mat4 (1.0));
     this->addUniform ("g_EffectTextureProjectionMatrixInverse", glm::mat4 (1.0));
-    this->addUniform ("g_TexelSize", glm::vec2 (1.0 / scene.getWidth (), 1.0 / scene.getHeight ()));
-    this->addUniform ("g_TexelSizeHalf", glm::vec2 (0.5 / scene.getWidth (), 0.5 / scene.getHeight ()));
+    const auto sceneFBO = scene.getFBO ();
+    const float targetWidth = static_cast<float> (sceneFBO->getRealWidth ());
+    const float targetHeight = static_cast<float> (sceneFBO->getRealHeight ());
+    this->addUniform ("g_TexelSize", glm::vec2 (1.0f / targetWidth, 1.0f / targetHeight));
+    this->addUniform ("g_TexelSizeHalf", glm::vec2 (0.5f / targetWidth, 0.5f / targetHeight));
     this->addUniform ("g_AudioSpectrum16Left", recorder.audio16, 16);
     this->addUniform ("g_AudioSpectrum16Right", recorder.audio16, 16);
     this->addUniform ("g_AudioSpectrum32Left", recorder.audio32, 32);

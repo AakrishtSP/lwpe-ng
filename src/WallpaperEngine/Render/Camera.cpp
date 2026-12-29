@@ -33,20 +33,30 @@ float Camera::getWidth () const { return this->m_width; }
 
 float Camera::getHeight () const { return this->m_height; }
 
+float Camera::getVisibleWidth () const { return this->m_visibleWidth; }
+
+float Camera::getVisibleHeight () const { return this->m_visibleHeight; }
+
 float Camera::getFov () const { return this->m_camera.projection.fov->value->getFloat (); }
 
 float Camera::getNearZ () const { return this->m_camera.projection.nearz->value->getFloat (); }
 
 float Camera::getFarZ () const { return this->m_camera.projection.farz->value->getFloat (); }
 
-void Camera::setOrthogonalProjection (const float width, const float height) {
+void Camera::setOrthogonalProjection (
+    const float width, const float height, const float visibleWidth, const float visibleHeight
+) {
     this->m_width = width;
     this->m_height = height;
+    this->m_visibleWidth = visibleWidth;
+    this->m_visibleHeight = visibleHeight;
 
     float nearz = this->m_camera.projection.nearz->value->getFloat ();
     float farz = this->m_camera.projection.farz->value->getFloat ();
 
-    this->m_projection = glm::ortho<float> (-width / 2.0, width / 2.0, -height / 2.0, height / 2.0, nearz, farz);
+    this->m_projection = glm::ortho<float> (
+	-visibleWidth / 2.0, visibleWidth / 2.0, -visibleHeight / 2.0, visibleHeight / 2.0, nearz, farz
+    );
     this->m_projection = glm::translate (this->m_projection, this->getEye ());
     this->m_isOrthogonal = true;
 }

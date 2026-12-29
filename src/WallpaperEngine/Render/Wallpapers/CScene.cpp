@@ -8,6 +8,7 @@
 #include "WallpaperEngine/Data/Model/PointLight.h"
 
 #include "CScene.h"
+#include "SceneRenderViewport.h"
 #include "WallpaperEngine/Logging/Log.h"
 
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
@@ -73,18 +74,44 @@ CScene::CScene (
 
     this->m_parallaxDisplacement = { 0, 0 };
 
-    // TODO: CONVERSION
-    this->m_camera->setOrthogonalProjection (width, height);
+    // Render the scene at the output's physical pixel size and crop/stretch the authored scene
+    // camera projection to that aspect, instead of always rendering the authored 4K FBO and
+    // letting the compositor scale it down. Keep getWidth/getHeight as the authored scene
+    // coordinate space so object coordinates, scripts and particle origins stay unchanged.
+    SceneRenderViewport renderViewport {
+	.renderWidth = static_cast<int> (width),
+	.renderHeight = static_cast<int> (height),
+	.visibleWidth = width,
+	.visibleHeight = height,
+    };
+
+    const auto& viewports = this->getContext ().getOutput ().getViewports ();
+    if (viewports.size () == 1) {
+	const auto& viewport = viewports.begin ()->second->viewport;
+	renderViewport = computeSceneRenderViewport (
+	    static_cast<int> (width), static_cast<int> (height), viewport.z, viewport.w,
+	    this->getState ().getTextureUVsScaling ()
+	);
+    }
+
+    this->m_renderWidth = renderViewport.renderWidth;
+    this->m_renderHeight = renderViewport.renderHeight;
+
+    this->m_camera->setOrthogonalProjection (
+	width, height, renderViewport.visibleWidth, renderViewport.visibleHeight
+    );
 
     // setup framebuffers here as they're required for the scene setup
     this->setupFramebuffers ();
 
     const uint32_t sceneWidth = this->m_camera->getWidth ();
     const uint32_t sceneHeight = this->m_camera->getHeight ();
+    const uint32_t targetWidth = static_cast<uint32_t> (m_renderWidth);
+    const uint32_t targetHeight = static_cast<uint32_t> (m_renderHeight);
 
     this->_rt_shadowAtlas = this->create (
-	"_rt_shadowAtlas", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { sceneWidth, sceneHeight },
-	{ sceneWidth, sceneHeight }
+	"_rt_shadowAtlas", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { targetWidth, targetHeight },
+	{ targetWidth, targetHeight }
     );
     this->alias ("_alias_lightCookie", "_rt_shadowAtlas");
 
@@ -95,8 +122,8 @@ CScene::CScene (
     // which is what pre-Dec-2026 assets did. shortcut: no real depth pre-pass, upgrade if a
     // wallpaper ever needs true soft-particle depth fading
     const auto fullDepthBuffer = this->create (
-	"_rt_FullDepthBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { sceneWidth, sceneHeight },
-	{ sceneWidth, sceneHeight }
+	"_rt_FullDepthBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { targetWidth, targetHeight },
+	{ targetWidth, targetHeight }
     );
     glBindFramebuffer (GL_FRAMEBUFFER, fullDepthBuffer->getFramebuffer ());
     glClearColor (1.0f, 1.0f, 1.0f, 1.0f);
@@ -119,16 +146,16 @@ CScene::CScene (
 
     // create extra framebuffers for the bloom effect
     this->_rt_4FrameBuffer = this->create (
-	"_rt_4FrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { sceneWidth / 4, sceneHeight / 4 },
-	{ sceneWidth / 4, sceneHeight / 4 }
+	"_rt_4FrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { targetWidth / 4, targetHeight / 4 },
+	{ targetWidth / 4, targetHeight / 4 }
     );
     this->_rt_8FrameBuffer = this->create (
-	"_rt_8FrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { sceneWidth / 8, sceneHeight / 8 },
-	{ sceneWidth / 8, sceneHeight / 8 }
+	"_rt_8FrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { targetWidth / 8, targetHeight / 8 },
+	{ targetWidth / 8, targetHeight / 8 }
     );
     this->_rt_Bloom = this->create (
-	"_rt_Bloom", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { sceneWidth / 8, sceneHeight / 8 },
-	{ sceneWidth / 8, sceneHeight / 8 }
+	"_rt_Bloom", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { targetWidth / 8, targetHeight / 8 },
+	{ targetWidth / 8, targetHeight / 8 }
     );
 
     //
@@ -422,6 +449,10 @@ const Scene& CScene::getScene () const { return *this->getWallpaperData ().as<Sc
 int CScene::getWidth () const { return this->m_camera->getWidth (); }
 
 int CScene::getHeight () const { return this->m_camera->getHeight (); }
+
+int CScene::getRenderWidth () const { return this->m_renderWidth; }
+
+int CScene::getRenderHeight () const { return this->m_renderHeight; }
 
 float CScene::getTime () const { return g_Time; }
 

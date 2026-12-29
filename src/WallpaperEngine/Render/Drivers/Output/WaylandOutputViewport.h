@@ -18,6 +18,8 @@ struct zwlr_layer_shell_v1;
 struct zwlr_layer_surface_v1;
 struct zxdg_output_v1;
 struct zxdg_output_manager_v1;
+struct wp_fractional_scale_v1;
+struct wp_viewport;
 
 namespace WallpaperEngine::Render::Drivers {
 class WaylandOpenGLDriver;
@@ -47,6 +49,12 @@ namespace Output {
 	wl_surface* surface = nullptr;
 	zwlr_layer_surface_v1* layerSurface = nullptr;
 	wl_callback* frameCallback = nullptr;
+	/** Fractional scale manager object for this surface (nullptr when the compositor has none) */
+	wp_fractional_scale_v1* fractionalScale = nullptr;
+	/** Viewporter object mapping the buffer to the logical surface size */
+	wp_viewport* wpViewport = nullptr;
+	/** Preferred scale in 120ths from wp_fractional_scale_v1, 0 until announced */
+	uint32_t preferredScale = 0;
 	glm::dvec2 mousePos = { 0, 0 };
 	WallpaperEngine::Input::MouseClickStatus leftClick = WallpaperEngine::Input::MouseClickStatus::Released;
 	WallpaperEngine::Input::MouseClickStatus rightClick = WallpaperEngine::Input::MouseClickStatus::Released;
@@ -72,6 +80,16 @@ namespace Output {
 	 * Activates output's context for drawing
 	 */
 	void makeCurrent () override;
+
+	/**
+	 * Recomputes the buffer size from the logical size and current scale and resizes the surface
+	 */
+	void updateBufferSize ();
+
+	/**
+	 * @return Buffer pixels per logical surface unit (fractional when the compositor reports it)
+	 */
+	[[nodiscard]] double bufferScaleFactor () const;
 
 	/**
 	 * Swaps buffers to present data on the viewport

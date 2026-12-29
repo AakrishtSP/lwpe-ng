@@ -29,6 +29,8 @@ public:
 
     [[nodiscard]] int getWidth () const override;
     [[nodiscard]] int getHeight () const override;
+    [[nodiscard]] int getRenderWidth () const override;
+    [[nodiscard]] int getRenderHeight () const override;
 
     // Time accessors used by dynamic text layers (CText + ScriptEngine).
     // Read from the application-wide g_Time/g_TimeLast globals that other
@@ -71,5 +73,7 @@ private:
     std::shared_ptr<const CFBO> _rt_8FrameBuffer = nullptr;
     std::shared_ptr<const CFBO> _rt_Bloom = nullptr;
     std::shared_ptr<const CFBO> _rt_shadowAtlas = nullptr;
+    int m_renderWidth = 0;
+    int m_renderHeight = 0;
 };
 } // namespace WallpaperEngine::Render::Wallpaper

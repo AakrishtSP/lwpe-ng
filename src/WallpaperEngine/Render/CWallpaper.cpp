@@ -194,9 +194,9 @@ const CWallpaper::SpanInfo* CWallpaper::getSpanInfo () const {
 
 void CWallpaper::updateUVs (const glm::ivec4& viewport, const bool vflip) {
     // update UVs if something has changed, otherwise use old values
-    if (this->m_state.hasChanged (viewport, vflip, this->getWidth (), this->getHeight ())) {
+    if (this->m_state.hasChanged (viewport, vflip, this->getRenderWidth (), this->getRenderHeight ())) {
 	// Update wallpaper state
-	this->m_state.updateState (viewport, vflip, this->getWidth (), this->getHeight ());
+	this->m_state.updateState (viewport, vflip, this->getRenderWidth (), this->getRenderHeight ());
     }
 }
 
@@ -283,7 +283,7 @@ void CWallpaper::render (
     glm::ivec4 drawViewport = viewport;
     if (!this->m_spanInfo.has_value ()
 	&& this->m_state.getTextureUVsScaling () == WallpaperState::TextureUVsScaling::ZoomFitUVs) {
-	const double projectionAspect = static_cast<double> (this->getWidth ()) / this->getHeight ();
+	const double projectionAspect = static_cast<double> (this->getRenderWidth ()) / this->getRenderHeight ();
 	const double viewportAspect = static_cast<double> (viewport.z) / viewport.w;
 	int drawWidth = viewport.z;
 	int drawHeight = viewport.w;
@@ -345,8 +345,8 @@ void CWallpaper::render (
 void CWallpaper::setPause (bool newState) { }
 
 void CWallpaper::setupFramebuffers () {
-    const uint32_t width = this->getWidth ();
-    const uint32_t height = this->getHeight ();
+    const uint32_t width = this->getRenderWidth ();
+    const uint32_t height = this->getRenderHeight ();
     const uint32_t clamp = this->m_state.getClampingMode ();
 
     // create framebuffer for the scene

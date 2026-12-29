@@ -2,12 +2,15 @@
 #include "WallpaperEngine/Logging/Log.h"
 #include "WaylandOutputSelection.h"
 #include <algorithm>
+#include <cmath>
 #include <string_view>
 
 #define class _class
 #define namespace _namespace
 #define static
 extern "C" {
+#include "fractional-scale-v1-protocol.h"
+#include "viewporter-protocol.h"
 #include "wlr-layer-shell-unstable-v1-protocol.h"
 #include "xdg-output-unstable-v1-protocol.h"
 #include "xdg-shell-protocol.h"
@@ -19,12 +22,26 @@ extern "C" {
 using namespace WallpaperEngine::Render::Drivers;
 using namespace WallpaperEngine::Render::Drivers::Output;
 
+static void fractionalPreferredScale (void* data, wp_fractional_scale_v1*, uint32_t scale) {
+    const auto viewport = static_cast<WaylandOutputViewport*> (data);
+
+    if (scale == 0 || viewport->preferredScale == scale) {
+	return;
+    }
+
+    viewport->preferredScale = scale;
+    viewport->updateBufferSize ();
+}
+
+constexpr struct wp_fractional_scale_v1_listener fractionalScaleListener = {
+    .preferred_scale = fractionalPreferredScale,
+};
+
 static void handleLSConfigure (void* data, zwlr_layer_surface_v1* surface, uint32_t serial, uint32_t w, uint32_t h) {
     const auto viewport = static_cast<WaylandOutputViewport*> (data);
     viewport->size = { w, h };
     viewport->logicalSize = { w, h };
-    viewport->viewport = { 0, 0, viewport->size.x * viewport->scale, viewport->size.y * viewport->scale };
-    viewport->resize ();
+    viewport->updateBufferSize ();
 
     zwlr_layer_surface_v1_ack_configure (surface, serial);
 }
@@ -76,11 +93,14 @@ static void scale (void* data, wl_output* wl_output, int32_t scale) {
     const auto viewport = static_cast<WaylandOutputViewport*> (data);
 
     viewport->scale = scale;
-    // keep the viewport in sync with the EGL window size (size * scale)
-    viewport->viewport = { 0, 0, viewport->size.x * viewport->scale, viewport->size.y * viewport->scale };
-
+    if (viewport->preferredScale > 0) {
+	// fractional scale from wp_fractional_scale_v1 takes precedence when the compositor offers it
+	return;
+    }
     if (viewport->layerSurface) {
-	viewport->resize ();
+	viewport->updateBufferSize ();
+    } else {
+	viewport->viewport = { 0, 0, viewport->size.x * viewport->scale, viewport->size.y * viewport->scale };
     }
 
     if (viewport->initialized) {
@@ -175,6 +195,16 @@ void WaylandOutputViewport::setupXdgOutput (zxdg_output_manager_v1* manager) {
 void WaylandOutputViewport::setupLS () {
     surface = wl_compositor_create_surface (m_driver->getWaylandContext ()->compositor);
 
+    if (m_driver->getWaylandContext ()->fractionalScaleManager) {
+	fractionalScale = wp_fractional_scale_manager_v1_get_fractional_scale (
+	    m_driver->getWaylandContext ()->fractionalScaleManager, surface
+	);
+	wp_fractional_scale_v1_add_listener (fractionalScale, &fractionalScaleListener, this);
+    }
+    if (m_driver->getWaylandContext ()->viewporter) {
+	wpViewport = wp_viewporter_get_viewport (m_driver->getWaylandContext ()->viewporter, surface);
+    }
+
     zwlr_layer_shell_v1_layer wlrLayer;
     switch (m_driver->getApp ().getContext ().settings.render.wayland.layer) {
 	case WallpaperEngine::Application::ApplicationContext::WAYLAND_LAYER_BACKGROUND:
@@ -232,7 +262,7 @@ void WaylandOutputViewport::setupLS () {
 	return;
     }
 
-    eglWindow = wl_egl_window_create (surface, size.x * scale, size.y * scale);
+    eglWindow = wl_egl_window_create (surface, viewport.z, viewport.w);
     eglSurface = m_driver->getEGLContext ()->eglCreatePlatformWindowSurfaceEXT (
 	m_driver->getEGLContext ()->display, m_driver->getEGLContext ()->config, eglWindow, nullptr
     );
@@ -297,6 +327,17 @@ void WaylandOutputViewport::destroyLS () {
 	wl_callback_destroy (frameCallback);
 	frameCallback = nullptr;
     }
+
+    if (fractionalScale) {
+	wp_fractional_scale_v1_destroy (fractionalScale);
+	fractionalScale = nullptr;
+    }
+
+    if (wpViewport) {
+	wp_viewport_destroy (wpViewport);
+	wpViewport = nullptr;
+    }
+    preferredScale = 0;
 
     if (eglSurface) {
 	// release it first if it's current, so it is freed right away: move the context to another output's
@@ -372,13 +413,37 @@ void WaylandOutputViewport::swapOutput () {
     this->makeCurrent ();
     frameCallback = wl_surface_frame (surface);
     wl_callback_add_listener (frameCallback, &frameListener, this);
-    // set the scale before swapping: eglSwapBuffers attaches and commits the new buffer, so
-    // anything set afterwards would only apply on the next commit. after a scale change that
-    // would commit a resized buffer with the old scale (cropped frame, or an invalid_size
-    // protocol error if the buffer size isn't divisible by the old scale)
-    wl_surface_set_buffer_scale (surface, scale);
+    // With a viewporter the buffer is already at the right pixel size, so buffer scale stays 1
+    // and the destination maps it to the logical surface size. Fall back to integer scaling
+    // when the compositor does not support viewporter/fractional-scale
+    if (wpViewport) {
+	wl_surface_set_buffer_scale (surface, 1);
+	wp_viewport_set_destination (wpViewport, size.x, size.y);
+    } else {
+	wl_surface_set_buffer_scale (surface, scale);
+    }
     wl_surface_damage_buffer (surface, 0, 0, INT32_MAX, INT32_MAX);
     eglSwapBuffers (m_driver->getEGLContext ()->display, this->eglSurface);
+}
+
+void WaylandOutputViewport::updateBufferSize () {
+    const double factor = bufferScaleFactor ();
+    const int pixelWidth = std::max (1, static_cast<int> (std::lround (size.x * factor)));
+    const int pixelHeight = std::max (1, static_cast<int> (std::lround (size.y * factor)));
+    this->viewport = { 0, 0, pixelWidth, pixelHeight };
+
+    if (wpViewport) {
+	wp_viewport_set_destination (wpViewport, size.x, size.y);
+    }
+
+    this->resize ();
+    if (this->initialized) {
+	this->getDriver ()->getOutput ().reset ();
+    }
+}
+
+double WaylandOutputViewport::bufferScaleFactor () const {
+    return preferredScale > 0 ? static_cast<double> (preferredScale) / 120.0 : static_cast<double> (scale);
 }
 
 void WaylandOutputViewport::resize () {
@@ -386,7 +451,9 @@ void WaylandOutputViewport::resize () {
 	return;
     }
 
-    wl_egl_window_resize (this->eglWindow, this->size.x * this->scale, this->size.y * this->scale, 0, 0);
+    const int width = this->viewport.z > 0 ? this->viewport.z : size.x * scale;
+    const int height = this->viewport.w > 0 ? this->viewport.w : size.y * scale;
+    wl_egl_window_resize (this->eglWindow, width, height, 0, 0);
 
     this->getDriver ()->getOutput ().reset ();
 }
