@@ -308,7 +308,9 @@ void WaylandOutputViewport::setupLS () {
     // With the default swap interval of 1, eglSwapBuffers additionally throttles on
     // the EGL surface's internal frame callback, so every frame waits for two
     // vblanks and a 60Hz output only ever gets 30fps.
-    eglSwapInterval (m_driver->getEGLContext ()->display, 0);
+    if (!eglSwapInterval (m_driver->getEGLContext ()->display, 0)) {
+	sLog.error ("eglSwapInterval(0) failed; frame pacing may be limited by vsync");
+    }
 
     this->m_driver->getOutput ().reset ();
 }
