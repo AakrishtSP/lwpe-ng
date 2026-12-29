@@ -238,6 +238,26 @@ JSValue engine_set_timeout (JSContext* ctx, JSValueConst this_val, int argc, JSV
     return JS_NewCFunctionData (ctx, engine_stop_timeout, 2, magic, 1, args);
 }
 
+JSValue engine_register_audio_buffers (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int magic) {
+    if (argc != 1) {
+	return JS_EXCEPTION;
+    }
+
+    const auto it = engineInstances.find (static_cast<uint32_t> (magic));
+
+    if (it == engineInstances.end ()) {
+	return JS_UNDEFINED;
+    }
+
+    int resolution = 0;
+
+    if (JS_ToInt32 (ctx, &resolution, argv[0]) < 0) {
+	return JS_EXCEPTION;
+    }
+
+    return it->second.getEngine ().registerAudioBuffers (resolution);
+}
+
 EngineObject::EngineObject (ScriptEngine& engine, Render::Wallpapers::CScene& scene) :
     m_scene (scene), m_engine (engine), m_instanceId (++EngineInstanceId), m_classId (0), m_userPropertiesClassId (0) {
     this->m_definition = { .class_name = "IEngine" };
@@ -294,14 +314,14 @@ EngineObject::EngineObject (ScriptEngine& engine, Render::Wallpapers::CScene& sc
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_instance, "setInterval",
 	JS_NewCFunctionMagic (
-	    this->m_engine.getContext (), engine_set_interval, "setInterval", 2, JS_CFUNC_generic, this->m_instanceId
+	    this->m_engine.getContext (), engine_set_interval, "setInterval", 2, JS_CFUNC_generic_magic, this->m_instanceId
 	),
 	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_instance, "setTimeout",
 	JS_NewCFunctionMagic (
-	    this->m_engine.getContext (), engine_set_timeout, "setTimeout", 2, JS_CFUNC_generic, this->m_instanceId
+	    this->m_engine.getContext (), engine_set_timeout, "setTimeout", 2, JS_CFUNC_generic_magic, this->m_instanceId
 	),
 	JS_PROP_ENUMERABLE
     );
@@ -311,8 +331,17 @@ EngineObject::EngineObject (ScriptEngine& engine, Render::Wallpapers::CScene& sc
 	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
+	this->m_engine.getContext (), this->m_instance, "registerAudioBuffers",
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), engine_register_audio_buffers, "registerAudioBuffers", 1, JS_CFUNC_generic_magic,
+	    this->m_instanceId
+	),
+	JS_PROP_ENUMERABLE
+    );
+    JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_instance, "userProperties", this->m_userProperties, JS_PROP_ENUMERABLE
     );
+    engineInstances.emplace (this->m_instanceId, *this);
     // TODO: ADD THE REST OF THE DEFINITION!
 }
 

@@ -252,6 +252,13 @@ ScriptEngine::~ScriptEngine () {
     this->m_unregisterMediaUpdateCallback ();
     this->m_unregisterAlbumArtUpdateCallback ();
 
+    for (const auto& registration : this->m_audioBuffers) {
+	JS_FreeValue (this->m_context, registration.left);
+	JS_FreeValue (this->m_context, registration.right);
+	JS_FreeValue (this->m_context, registration.average);
+    }
+    this->m_audioBuffers.clear ();
+
     for (const auto& module : this->m_scriptModules | std::views::values) {
 	JS_FreeValue (this->m_context, module.module);
     }
@@ -565,6 +572,88 @@ JSValue ScriptEngine::call (JSValue module, int argc, JSValue argv[], const char
     return JS_Call (this->m_context, function, module, argc, argv);
 }
 
+JSValue ScriptEngine::registerAudioBuffers (const int resolution) {
+    if (!this->m_context) {
+	return JS_UNDEFINED;
+    }
+
+    if (resolution != 16 && resolution != 32 && resolution != 64) {
+	JS_ThrowRangeError (this->m_context, "Audio resolution must be 16, 32 or 64");
+	return JS_EXCEPTION;
+    }
+
+    JSContext* ctx = this->m_context;
+    JSValue left = JS_NewArray (ctx);
+    JSValue right = JS_NewArray (ctx);
+    JSValue average = JS_NewArray (ctx);
+
+    if (JS_IsException (left) || JS_IsException (right) || JS_IsException (average)) {
+	JS_FreeValue (ctx, left);
+	JS_FreeValue (ctx, right);
+	JS_FreeValue (ctx, average);
+	return JS_EXCEPTION;
+    }
+
+    for (int band = 0; band < resolution; ++band) {
+	JS_SetPropertyUint32 (ctx, left, band, JS_NewFloat64 (ctx, 0.0));
+	JS_SetPropertyUint32 (ctx, right, band, JS_NewFloat64 (ctx, 0.0));
+	JS_SetPropertyUint32 (ctx, average, band, JS_NewFloat64 (ctx, 0.0));
+    }
+
+    JSValue result = JS_NewObject (ctx);
+    JS_SetPropertyStr (ctx, result, "left", JS_DupValue (ctx, left));
+    JS_SetPropertyStr (ctx, result, "right", JS_DupValue (ctx, right));
+    JS_SetPropertyStr (ctx, result, "average", JS_DupValue (ctx, average));
+
+    this->m_audioBuffers.push_back (
+	AudioBufferRegistration {
+	    .left = left,
+	    .right = right,
+	    .average = average,
+	    .resolution = resolution,
+	}
+    );
+
+    return result;
+}
+
+void ScriptEngine::updateAudioBuffers () {
+    if (this->m_audioBuffers.empty () || !this->m_context) {
+	return;
+    }
+
+    const auto& recorder = this->m_scene.getAudioContext ().getRecorder ();
+    JSContext* ctx = this->m_context;
+
+    for (const auto& registration : this->m_audioBuffers) {
+	const float* left = nullptr;
+	const float* right = nullptr;
+
+	switch (registration.resolution) {
+	    case 16:
+		left = recorder.audio16[0];
+		right = recorder.audio16[1];
+		break;
+	    case 32:
+		left = recorder.audio32[0];
+		right = recorder.audio32[1];
+		break;
+	    default:
+		left = recorder.audio64[0];
+		right = recorder.audio64[1];
+		break;
+	}
+
+	for (int band = 0; band < registration.resolution; ++band) {
+	    JS_SetPropertyUint32 (ctx, registration.left, band, JS_NewFloat64 (ctx, left[band]));
+	    JS_SetPropertyUint32 (ctx, registration.right, band, JS_NewFloat64 (ctx, right[band]));
+	    JS_SetPropertyUint32 (
+		ctx, registration.average, band, JS_NewFloat64 (ctx, 0.5f * (left[band] + right[band]))
+	    );
+	}
+    }
+}
+
 void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentValue, ScriptableObject& object) {
     const auto source = currentValue.getScriptSource ();
 
@@ -615,6 +704,9 @@ void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentVal
 }
 
 void ScriptEngine::tick () {
+    // refresh live audio spectrum objects scripts may be reading
+    this->updateAudioBuffers ();
+
     // run intervals
     this->m_engineObject->tick ();
 

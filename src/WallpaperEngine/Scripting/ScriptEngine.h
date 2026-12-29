@@ -15,6 +15,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "WallpaperEngine/Data/Model/DynamicValue.h"
 #include "WallpaperEngine/Data/Model/Types.h"
@@ -65,6 +66,13 @@ public:
     JSValue getGlobalThis () const { return m_globalThis; }
     LoadedModule* getRunningModule () const { return m_runningModule; }
     JSValue dynamicToJs (DynamicValue& value) const;
+
+    /**
+     * Creates a live audio spectrum object ({left, right, average} arrays) for scripts
+     *
+     * @param resolution Number of bands per channel (16, 32 or 64)
+     */
+    JSValue registerAudioBuffers (int resolution);
 
     /**
      * Evaluate a WallpaperEngine script's update() function.
@@ -139,9 +147,17 @@ public:
     const std::map<std::string, std::unique_ptr<Modules::ScriptModule>>& getModules () const { return m_modules; }
 
 private:
+    struct AudioBufferRegistration {
+	JSValue left;
+	JSValue right;
+	JSValue average;
+	int resolution;
+    };
+
     JSValue call (JSValue module, int argc, JSValueConst argv[], const char* name);
 
     void installBuiltins ();
+    void updateAudioBuffers ();
 
     void notifyMediaUpdate (const Media::MediaSource::MediaInfo& media);
 
@@ -167,6 +183,7 @@ private:
     bool m_layerRegistryReady = false;
     std::map<ScriptLayerHandle, bool> m_layerInitialized;
     bool m_builtinsInstalled = false;
+    std::vector<AudioBufferRegistration> m_audioBuffers = {};
     Media::MediaSource& m_mediaSource;
     std::function<void ()> m_unregisterMediaUpdateCallback;
     std::function<void ()> m_unregisterAlbumArtUpdateCallback;
