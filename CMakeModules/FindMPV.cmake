@@ -69,6 +69,10 @@ set(MPV_INCLUDE_DIRS ${MPV_INCLUDE_DIR})
 #
 ### Check if everything was found and if the version is sufficient.
 #
+if(PKG_CONFIG_FOUND)
+  set(MPV_VERSION_STRING ${PC_MPV_VERSION})
+endif()
+
 include(FindPackageHandleStandardArgs)
 find_package_handle_standard_args(
   MPV
@@ -77,6 +81,22 @@ find_package_handle_standard_args(
 )
 
 if(MPV_FOUND)
+  # GLPlayer uses MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, added in libmpv 0.29.0.
+  # The pkg-config version tracks the libmpv API version, not the mpv release, so probe the header.
+  include(CheckCXXSourceCompiles)
+  set(CMAKE_REQUIRED_INCLUDES ${MPV_INCLUDE_DIR})
+  set(CMAKE_REQUIRED_LIBRARIES ${MPV_LIBRARY})
+  check_cxx_source_compiles(
+    "#include <mpv/render.h>\nint main() { return MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME == 0; }"
+    MPV_HAS_RENDER_BLOCK_FOR_TARGET_TIME)
+  unset(CMAKE_REQUIRED_INCLUDES)
+  unset(CMAKE_REQUIRED_LIBRARIES)
+
+  if(NOT MPV_HAS_RENDER_BLOCK_FOR_TARGET_TIME)
+    message(FATAL_ERROR
+            "libmpv 0.29.0 or newer is required (MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME not found in ${MPV_INCLUDE_DIR}/mpv/render.h)")
+  endif()
+
   message(STATUS
           "Found MPV: ${MPV_LIBRARY}, ${MPV_INCLUDE_DIR}")
 endif()
