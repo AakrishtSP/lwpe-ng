@@ -209,11 +209,12 @@ void CParticle::setupChildren () {
     };
 
     for (const auto& child : m_particle.children) {
-	if (child.type != "static" || child.particleFile.empty ()) {
+	if ((child.type != "static" && child.type != "eventfollow") || child.particleFile.empty ()) {
 	    continue;
 	}
 
-	// A static child is its own simulation anchored to the parent particle object's transform
+	// The child is parsed as its own particle object carrying the parent object's base transform;
+	// the listener's local matrix L is applied on top of that transform when drawing
 	const WallpaperEngine::Data::JSON::JSON childObject = {
 	    { "id", -1 },
 	    { "name", child.name.empty () ? child.particleFile : child.name },
@@ -239,8 +240,21 @@ void CParticle::setupChildren () {
 
 	auto sub = std::make_unique<CParticle> (getScene (), *childParticle, local, m_childDepth + 1);
 	sub->setup ();
-	m_childDefinitions.push_back (std::move (childParticle));
-	m_staticChildren.push_back (std::move (sub));
+
+	if (child.type == "static") {
+	    m_childDefinitions.push_back (std::move (childParticle));
+	    m_staticChildren.push_back (std::move (sub));
+	} else {
+	    // eventfollow children run one system instance per parent particle; the template's
+	    // emitters and renderer are reused for those instances
+	    sub->updateMatrices ();
+	    EventChildSystem eventChild;
+	    eventChild.definition = std::move (childParticle);
+	    eventChild.system = std::move (sub);
+	    eventChild.maxInstances = std::max (1, child.maxCount);
+	    eventChild.probability = child.probability;
+	    m_eventChildren.push_back (std::move (eventChild));
+	}
     }
 }
 
@@ -265,6 +279,10 @@ void CParticle::render () {
 	}
 	for (auto& child : m_staticChildren) {
 	    child->render ();
+	}
+	if (!m_eventChildren.empty ()) {
+	    updateMatrices ();
+	    renderEventInstances ();
 	}
 	return;
     }
@@ -295,6 +313,10 @@ void CParticle::render () {
 
     for (auto& child : m_staticChildren) {
 	child->render ();
+    }
+    if (!m_eventChildren.empty ()) {
+	updateMatrices ();
+	renderEventInstances ();
     }
 }
 
@@ -363,6 +385,43 @@ void CParticle::update (float dt) {
 	}
     }
 
+    if (!m_eventChildren.empty () && m_particleCount > countBeforeEmit) {
+	for (auto& eventChild : m_eventChildren) {
+	    auto& tmpl = *eventChild.system;
+	    for (uint32_t i = countBeforeEmit; i < m_particleCount; i++) {
+		const float roll = WallpaperEngine::Maths::randomFloat (m_rng, 0.0f, 1.0f);
+		if (roll > eventChild.probability) {
+		    continue;
+		}
+
+		uint32_t activeCount = 0;
+		EventChildInstance* instance = nullptr;
+		for (auto& candidate : eventChild.instances) {
+		    if (candidate.active) {
+			activeCount++;
+		    } else if (instance == nullptr) {
+			instance = &candidate;
+		    }
+		}
+		if (activeCount >= static_cast<uint32_t> (eventChild.maxInstances)) {
+		    continue;
+		}
+		if (instance == nullptr) {
+		    eventChild.instances.emplace_back ();
+		    instance = &eventChild.instances.back ();
+		}
+
+		instance->particles.resize (tmpl.m_maxParticles);
+		instance->count = 0;
+		instance->emitters = tmpl.m_emitters;
+		instance->parentIndex = static_cast<int32_t> (i);
+		instance->emitting = true;
+		instance->active = true;
+		instance->parentPosition = m_particles[i].position;
+	    }
+	}
+    }
+
     // Update particle age
     for (uint32_t i = 0; i < m_particleCount; i++) {
 	m_particles[i].age += dt;
@@ -413,7 +472,23 @@ void CParticle::update (float dt) {
     // Compaction preserves spawn order so array index 0 is always the oldest particle.
     uint32_t writeIdx = 0;
     for (uint32_t readIdx = 0; readIdx < m_particleCount; readIdx++) {
-	if (m_particles[readIdx].isAlive ()) {
+	const bool alive = m_particles[readIdx].isAlive ();
+
+	for (auto& eventChild : m_eventChildren) {
+	    for (auto& instance : eventChild.instances) {
+		if (instance.parentIndex != static_cast<int32_t> (readIdx)) {
+		    continue;
+		}
+		if (alive) {
+		    instance.parentIndex = static_cast<int32_t> (writeIdx);
+		} else {
+		    instance.parentIndex = -1;
+		    instance.emitting = false;
+		}
+	    }
+	}
+
+	if (alive) {
 	    if (writeIdx != readIdx) {
 		m_particles[writeIdx] = m_particles[readIdx];
 		if (m_useRopeTrailRenderer) {
@@ -451,6 +526,58 @@ void CParticle::update (float dt) {
 		if (m_ropeUVScrolling) {
 		    m_trailScrolls[i]++;
 		}
+	    }
+	}
+    }
+
+    updateEventInstances (dt);
+}
+
+void CParticle::updateEventInstances (float dt) {
+    if (m_eventChildren.empty ()) {
+	return;
+    }
+
+    const float sceneTime = static_cast<float> (m_time);
+    for (auto& eventChild : m_eventChildren) {
+	const auto& tmpl = *eventChild.system;
+	for (auto& instance : eventChild.instances) {
+	    if (!instance.active) {
+		continue;
+	    }
+
+	    if (instance.parentIndex >= 0 && static_cast<uint32_t> (instance.parentIndex) < m_particleCount) {
+		instance.parentPosition = m_particles[instance.parentIndex].position;
+	    }
+
+	    if (instance.emitting) {
+		for (auto& emitter : instance.emitters) {
+		    emitter (instance.particles, instance.count, dt);
+		}
+	    }
+
+	    for (uint32_t i = 0; i < instance.count; i++) {
+		instance.particles[i].age += dt;
+	    }
+
+	    for (auto& op : tmpl.m_operators) {
+		op (instance.particles, instance.count, tmpl.m_controlPoints, sceneTime, dt);
+	    }
+
+	    uint32_t writeIdx = 0;
+	    for (uint32_t readIdx = 0; readIdx < instance.count; readIdx++) {
+		if (instance.particles[readIdx].isAlive ()) {
+		    if (writeIdx != readIdx) {
+			instance.particles[writeIdx] = instance.particles[readIdx];
+		    }
+		    writeIdx++;
+		}
+	    }
+	    instance.count = writeIdx;
+
+	    if (!instance.emitting && instance.count == 0) {
+		instance.active = false;
+		instance.parentIndex = -2;
 	    }
 	}
     }
@@ -2101,21 +2228,16 @@ void CParticle::updateParticleRenderVars () {
     }
 }
 
-void CParticle::renderSprites () {
-    if (m_particleCount == 0 || m_pass == nullptr) {
-	return;
-    }
-
-    // Count alive particles
+bool CParticle::buildSpriteGeometry (const std::vector<ParticleInstance>& particles, uint32_t particleCount) {
     uint32_t aliveCount = 0;
-    for (uint32_t i = 0; i < m_particleCount; i++) {
-	if (m_particles[i].alive) {
+    for (uint32_t i = 0; i < particleCount; i++) {
+	if (particles[i].alive) {
 	    aliveCount++;
 	}
     }
-
     if (aliveCount == 0) {
-	return;
+	m_activeIndexCount = 0;
+	return false;
     }
 
     // Build vertex data in WP shader layout:
@@ -2124,8 +2246,8 @@ void CParticle::renderSprites () {
     uint32_t vertexIndex = 0;
     uint32_t indexOffset = 0;
 
-    for (uint32_t i = 0; i < m_particleCount; i++) {
-	const auto& p = m_particles[i];
+    for (uint32_t i = 0; i < particleCount; i++) {
+	const auto& p = particles[i];
 	if (!p.alive) {
 	    continue;
 	}
@@ -2199,9 +2321,16 @@ void CParticle::renderSprites () {
     }
 
     m_activeIndexCount = static_cast<GLsizei> (indexOffset);
-    if (m_activeIndexCount == 0) {
+    return m_activeIndexCount != 0;
+}
+
+void CParticle::drawSpriteBatch (bool recomputeMatrices) {
+    if (m_activeIndexCount == 0 || m_pass == nullptr) {
 	return;
     }
+
+    const uint32_t indexOffset = static_cast<uint32_t> (m_activeIndexCount);
+    const uint32_t vertexIndex = indexOffset / 6 * 4;
 
 #if !NDEBUG
     std::string str = "Particles ";
@@ -2224,7 +2353,9 @@ void CParticle::renderSprites () {
     );
 
     // Update matrices and uniform data
-    updateMatrices ();
+    if (recomputeMatrices) {
+	updateMatrices ();
+    }
 
     // For REFRACT: blit current scene content into the copy FBO before rendering.
     // This gives the shader a snapshot of what's behind the particles for refraction,
@@ -2253,6 +2384,45 @@ void CParticle::renderSprites () {
 #if !NDEBUG
     glPopDebugGroup ();
 #endif
+}
+
+void CParticle::renderSprites () {
+    if (m_particleCount == 0 || m_pass == nullptr) {
+	return;
+    }
+    if (!buildSpriteGeometry (m_particles, m_particleCount)) {
+	return;
+    }
+    drawSpriteBatch (true);
+}
+
+void CParticle::renderEventInstances () {
+    for (auto& eventChild : m_eventChildren) {
+	auto& tmpl = *eventChild.system;
+	if (tmpl.m_pass == nullptr || tmpl.m_useRopeRenderer) {
+	    continue;
+	}
+
+	for (auto& instance : eventChild.instances) {
+	    if (!instance.active || instance.count == 0) {
+		continue;
+	    }
+	    if (!tmpl.buildSpriteGeometry (instance.particles, instance.count)) {
+		continue;
+	    }
+
+	    // The instance follows its parent particle: translate into parent-local space by the
+	    // particle position, then apply the child's local matrix L under the parent's matrix
+	    const glm::mat4 instanceMatrix
+		= m_modelMatrix * glm::translate (glm::mat4 (1.0f), instance.parentPosition) * tmpl.m_localTransform;
+	    tmpl.m_modelMatrix = instanceMatrix;
+	    tmpl.m_modelMatrixInverse = glm::inverse (instanceMatrix);
+	    tmpl.m_mvpMatrix = tmpl.m_viewProjectionMatrix * instanceMatrix;
+	    tmpl.m_mvpMatrixInverse = glm::inverse (tmpl.m_mvpMatrix);
+	    tmpl.updateParticleRenderVars ();
+	    tmpl.drawSpriteBatch (false);
+	}
+    }
 }
 
 void CParticle::renderRope () {

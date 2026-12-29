@@ -106,6 +106,26 @@ using InitializerFunc = std::function<void (ParticleInstance&)>;
 using OperatorFunc = std::function<
     void (std::vector<ParticleInstance>&, uint32_t, const std::vector<ControlPointData>&, float, float)>;
 
+class CParticle;
+
+struct EventChildInstance {
+    std::vector<ParticleInstance> particles;
+    uint32_t count { 0 };
+    std::vector<EmitterFunc> emitters;
+    int32_t parentIndex { -2 };
+    bool emitting { false };
+    bool active { false };
+    glm::vec3 parentPosition { 0.0f };
+};
+
+struct EventChildSystem {
+    ParticleUniquePtr definition;
+    std::unique_ptr<CParticle> system;
+    int maxInstances { 10 };
+    float probability { 1.0f };
+    std::vector<EventChildInstance> instances;
+};
+
 class CParticle final : public CRenderable, public Scripting::ScriptableObject {
     friend CObject;
 
@@ -166,7 +186,11 @@ protected:
     void renderSprites ();
     void renderRope ();
     void renderRopeTrail ();
+    void renderEventInstances ();
+    bool buildSpriteGeometry (const std::vector<ParticleInstance>& particles, uint32_t particleCount);
+    void drawSpriteBatch (bool updateMatrices);
     void setupChildren ();
+    void updateEventInstances (float dt);
     void drawRopeBuffers (uint32_t vertexIndex, uint32_t indexOffset);
     void setupPass ();
     void setupGeometryCallbacks ();
@@ -278,6 +302,7 @@ private:
     // Static child particle systems run on the parent's transform
     std::vector<ParticleUniquePtr> m_childDefinitions;
     std::vector<std::unique_ptr<CParticle>> m_staticChildren;
+    std::vector<EventChildSystem> m_eventChildren;
     glm::mat4 m_localTransform { 1.0f };
     uint32_t m_childDepth { 0 };
 
