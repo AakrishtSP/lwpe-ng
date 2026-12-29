@@ -1,7 +1,7 @@
 # Maintainer: AakrishtSP <akrisht62@gmail.com>
 pkgname=lwpe-ng-git
 _pkgname=linux-wallpaperengine
-pkgver=r806.02a7b39
+pkgver=r808.17a6cde
 pkgrel=1
 pkgdesc="use steam's wallpaperengine on linux (community fork)"
 arch=('x86_64')
@@ -9,7 +9,7 @@ url="https://github.com/AakrishtSP/lwpe-ng"
 license=('GPL-3.0-only')
 depends=('lz4' 'ffmpeg' 'mpv' 'glfw' 'glew' 'freeglut' 'libpulse' 'libcups' 'at-spi2-core' 'nss' 'libxcomposite' 'libxdamage' 'nspr')
 makedepends=('git' 'cmake' 'sdl2' 'glm' 'wayland-protocols' 'xorg-xrandr')
-provides=("${_pkgname}")
+provides=("${_pkgname}" "lwpe-ng" "lwpe")
 conflicts=("${_pkgname}" "${_pkgname}-git" "linux-wallpaperengine-ng-git")
 replaces=("linux-wallpaperengine-ng-git")
 source=("${pkgname}::git+https://github.com/AakrishtSP/lwpe-ng.git#branch=main")
