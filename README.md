@@ -14,12 +14,13 @@
 
 # 🖼️ Linux Wallpaper Engine (ng)
 
-> **This is a community fork** of [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine). It tracks upstream `main` and adds open upstream pull requests that fix real problems while they wait for review, plus a few fixes of its own. It is not a rewrite: when upstream merges these changes or lands its `next-v2` rewrite, this fork follows it again. Report bugs here first; if a bug also happens with upstream, report it there too.
+> **This is a community fork** of [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine). It started by pulling in open upstream pull requests that fix real problems, but it is no longer waiting on upstream: it carries its own fixes and keeps updating independently. If upstream's `next-v2` rewrite lands and solves most of the problems, this fork may wind down, but until then it keeps going. Report bugs here first; if a bug also happens with upstream, report it there too.
 >
 > What this fork adds on top of upstream:
-> - **Scenes:** particles work again with the Dec 2026 Wallpaper Engine assets (#763), flipped image layers such as reflections (#764), puppet-animated characters (#750), hidden layers that other layers are built from, point lights and layer opacity (#762, #749), Workshop shaders that rely on HLSL leniencies (#751), parallax depth (#741), scene scripts that read user properties (#757, #758).
-> - **Text:** correct size, position, parent transforms and rotation (#716, #750, #759).
-> - **Wayland:** wallpaper comes back after a monitor reconnects (#723), no surface resize on mode changes (#736), `--fullscreen-pause-per-monitor` (#705), pause and resume with `SIGUSR1`/`SIGUSR2` (#754).
+> - **Scenes:** particles work again with the Dec 2026 Wallpaper Engine assets (#763), `ropetrail` particles draw per-particle trails instead of connecting every particle into screen-spanning lines, flipped image layers such as reflections (#764), puppet-animated characters (#750), hidden layers that other layers are built from, point lights and layer opacity (#762, #749), Workshop shaders that rely on HLSL leniencies (#751), parallax depth (#741), scene scripts that read user properties (#757, #758).
+> - **Text:** correct size including scaled-down clock and date text (so lines no longer overlap), position, parent transforms and rotation (#716, #750, #759).
+> - **Display:** 16:9 wallpapers on 16:10 screens clip or letterbox to the monitor aspect instead of smearing the first/last pixel row into the leftover bands.
+> - **Wayland:** wallpaper comes back after a monitor reconnects (#723), no surface resize on mode changes (#736), `--fullscreen-pause-per-monitor` (#705), `--fullscreen-pause-any-window` for tiling compositors (pauses while any window is focused, resumes on empty workspaces and when Hyprland hides a special workspace), pause and resume with `SIGUSR1`/`SIGUSR2` (#754).
 > - **Video and web:** fixed GL fence leak (#696), one decoder shared by screens showing the same video (#756), video in web wallpapers (#729), web wallpapers working on Wayland (#687), audio queueing (#740), `--screenshot` waiting for the first video frame (#701).
 > - **Stability:** runs without a D-Bus session bus (#726), media polling every 2 s instead of every frame (#738), no crash on bad JSON values (#721), hardened file parsers (#631), better colour and vector parsing (#715, #719).
 >
@@ -85,7 +86,7 @@ You can install this directly from the AUR using your favorite AUR helper:
 yay -S lwpe-ng-git
 ```
 
-> This builds the latest `main` of this fork. It provides the same `linux-wallpaperengine` command, so tools such as the DankMaterialShell plugin keep working, and it replaces `linux-wallpaperengine-git` (upstream's package) if you have it installed. It also installs the shorter aliases `lwpe` and `lwpe-ng`.
+> This builds the latest `main` of this fork. It provides the same `linux-wallpaperengine` command, so tools such as the DankMaterialShell plugin keep working, and it replaces `linux-wallpaperengine-git` (upstream's package) if you have it installed. It also installs the shorter aliases `lwpe` and `lwpe-ng`. The packaging file is in [`packaging/archlinux/PKGBUILD`](packaging/archlinux/PKGBUILD).
 
 **Note:** You’ll still need assets from the official Wallpaper Engine (via Steam). See below for details.
 
@@ -195,7 +196,7 @@ If you're one of those developers, feel free to open an issue to get your projec
 | `--screen-span <screen-1>,<screen-2>,...` | Stretch a single wallpaper across multiple screens |
 | `--bg <id/path>` | Assign a background to a specific screen (use after `--screen-root`/`--screen-span`) |
 | `--scaling <mode>` | Wallpaper scaling: `stretch`, `fit`, `fill`, or `default` |
-| `--clamping <mode>` | Set texture clamping: `clamp`, `border`, `repeat` |
+| `--clamp <mode>` | Set texture clamping: `clamp`, `border`, `repeat` |
 | `--assets-dir <path>` | Set custom path for assets |
 | `--screenshot <file>` | Save screenshot (PNG, JPEG, BMP) |
 | `--screenshot-delay <frames>` | Minimum frames to wait before capturing; video wallpapers also wait for their first decoded frame |
