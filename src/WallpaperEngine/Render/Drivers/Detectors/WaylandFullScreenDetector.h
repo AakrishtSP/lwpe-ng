@@ -52,6 +52,9 @@ private:
     std::map<wl_output*, WaylandFullscreenDetectorOutput> m_outputs {};
     /** Last toplevel-state refresh; a roundtrip every rendered frame is wasted compositor I/O */
     mutable std::chrono::steady_clock::time_point m_lastRefresh {};
+    /** Hyprland's socket, if running under Hyprland (see isFocusedWindowHidden) */
+    std::string m_hyprlandSocketPath {};
+    mutable bool m_focusedWindowHidden = false;
 
     WaylandFullscreenDetectorCallbackData m_callbackData {};
 

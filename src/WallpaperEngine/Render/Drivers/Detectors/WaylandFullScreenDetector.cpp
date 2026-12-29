@@ -4,9 +4,15 @@
 #include "WallpaperEngine/Render/Drivers/VideoFactories.h"
 #include "wlr-foreign-toplevel-management-unstable-v1-protocol.h"
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
+#include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 #include <wayland-client.h>
 
 namespace WallpaperEngine::Render::Drivers::Detectors {
@@ -100,6 +106,91 @@ namespace {
 	    if (*it == ZWLR_FOREIGN_TOPLEVEL_HANDLE_V1_STATE_MINIMIZED) {
 		toplevel->pendingMinimized = true;
 	    }
+	}
+    }
+
+    // Hyprland keeps the last focused window marked activated when its special workspace hides
+    // over an empty workspace (it never sends the deactivating state event), so the toplevel
+    // protocol alone reports a window that is not on screen. Ask its socket whether the focused
+    // window's workspace is actually shown on some monitor
+    std::optional<std::string> queryHyprland (const std::string& socketPath, const char* request) {
+	int fd = socket (AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (fd < 0) {
+	    return std::nullopt;
+	}
+
+	timeval timeout {};
+	timeout.tv_usec = 50000;
+	if (setsockopt (fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof (timeout)) != 0
+	    || setsockopt (fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof (timeout)) != 0) {
+	    close (fd);
+	    return std::nullopt;
+	}
+
+	sockaddr_un addr {};
+	addr.sun_family = AF_UNIX;
+	if (socketPath.size () >= sizeof (addr.sun_path)) {
+	    close (fd);
+	    return std::nullopt;
+	}
+	std::strncpy (addr.sun_path, socketPath.c_str (), sizeof (addr.sun_path) - 1);
+
+	if (connect (fd, reinterpret_cast<sockaddr*> (&addr), sizeof (addr)) != 0) {
+	    close (fd);
+	    return std::nullopt;
+	}
+
+	if (send (fd, request, std::strlen (request), MSG_NOSIGNAL) < 0) {
+	    close (fd);
+	    return std::nullopt;
+	}
+	shutdown (fd, SHUT_WR);
+
+	std::string response;
+	char buffer[4096];
+	ssize_t readBytes = 0;
+	while ((readBytes = recv (fd, buffer, sizeof (buffer), 0)) > 0) {
+	    response.append (buffer, static_cast<std::size_t> (readBytes));
+	}
+	close (fd);
+
+	if (response.empty ()) {
+	    return std::nullopt;
+	}
+
+	return response;
+    }
+
+    bool isFocusedWindowHidden (const std::string& socketPath) {
+	const auto activeWindow = queryHyprland (socketPath, "j/activewindow");
+	const auto monitors = queryHyprland (socketPath, "j/monitors");
+	if (!activeWindow || !monitors) {
+	    return false;
+	}
+
+	try {
+	    const auto window = nlohmann::json::parse (*activeWindow);
+	    // without a focused window there is no stale activation to suppress
+	    if (!window.contains ("workspace") || !window["workspace"].is_object ()) {
+		return false;
+	    }
+	    const auto workspace = window["workspace"].value ("name", std::string {});
+	    if (workspace.empty ()) {
+		return false;
+	    }
+
+	    for (const auto& monitor : nlohmann::json::parse (*monitors)) {
+		const auto active = monitor.value ("activeWorkspace", nlohmann::json::object ());
+		const auto special = monitor.value ("specialWorkspace", nlohmann::json::object ());
+		if (active.value ("name", std::string {}) == workspace
+		    || special.value ("name", std::string {}) == workspace) {
+		    return false;
+		}
+	    }
+
+	    return true;
+	} catch (const nlohmann::json::exception&) {
+	    return false;
 	}
     }
 
@@ -305,6 +396,12 @@ WaylandFullScreenDetector::WaylandFullScreenDetector (Application::ApplicationCo
 	sLog.exception ("Failed to query wayland display");
     }
 
+    const char* hyprlandSignature = std::getenv ("HYPRLAND_INSTANCE_SIGNATURE");
+    const char* runtimeDir = std::getenv ("XDG_RUNTIME_DIR");
+    if (hyprlandSignature && runtimeDir) {
+	m_hyprlandSocketPath = std::string (runtimeDir) + "/hypr/" + hyprlandSignature + "/.socket.sock";
+    }
+
     const auto registry = wl_display_get_registry (m_display);
     wl_registry_add_listener (registry, &registryListener, this);
     wl_display_roundtrip (m_display); // load list of globals
@@ -343,16 +440,19 @@ bool WaylandFullScreenDetector::anythingFullscreen () const {
 
     if (now - m_lastRefresh >= REFRESH_INTERVAL) {
 	wl_display_roundtrip (m_display);
+	if (this->getApplicationContext ().settings.render.pauseOnAnyWindow && !m_hyprlandSocketPath.empty ()) {
+	    m_focusedWindowHidden = m_fullscreenCount > 0 && isFocusedWindowHidden (m_hyprlandSocketPath);
+	}
 	m_lastRefresh = now;
     }
 
-    return m_fullscreenCount > 0;
+    return m_fullscreenCount > 0 && !m_focusedWindowHidden;
 }
 
 bool WaylandFullScreenDetector::canTellOutputsApart () const { return true; }
 
 bool WaylandFullScreenDetector::isFullscreenOn (const std::string& output) const {
-    if (!m_toplevelManager || m_fullscreenCount == 0) {
+    if (!m_toplevelManager || m_fullscreenCount == 0 || m_focusedWindowHidden) {
 	return false;
     }
 
