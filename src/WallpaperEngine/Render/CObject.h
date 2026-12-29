@@ -37,6 +37,12 @@ public:
     [[nodiscard]] static ResolvedTransform resolveTransform (const Wallpapers::CScene& scene, const Object& object);
 
     /**
+     * @param includeSelf Whether the object's own visible setting is checked too
+     * @return False if this object or any of its parents is hidden
+     */
+    [[nodiscard]] bool isVisibleInHierarchy (bool includeSelf = true) const;
+
+    /**
      * Computes the object's own transform (origin/scale/angle) without walking the
      * parent chain. Used as the per-node step of resolveTransform.
      */

@@ -1481,7 +1481,11 @@ void CImage::render () {
     }
 
     // hidden layers still render into their composite FBO when another layer depends on them;
-    // shouldRenderFinalPass keeps them off the screen
+    // shouldRenderFinalPass keeps them off the screen. A hidden parent hides the whole group.
+    if (!this->isVisibleInHierarchy (false)) {
+	return;
+    }
+
     if (!this->getImage ().visible->value->getBool () && !this->isDependency ()) {
 	return;
     }

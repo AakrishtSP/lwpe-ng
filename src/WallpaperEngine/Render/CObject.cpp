@@ -87,6 +87,44 @@ CObject::ResolvedTransform CObject::resolveTransform (const CScene& scene, const
 void CObject::setup () { }
 void CObject::render () { }
 
+bool CObject::isVisibleInHierarchy (const bool includeSelf) const {
+    const Object* current = &this->getObject ();
+    bool self = true;
+
+    for (int depth = 0; current != nullptr && depth < 32; ++depth) {
+	if (!self || includeSelf) {
+	    bool visible = current->groupVisible->value->getBool ();
+
+	    if (current->is<Image> ()) {
+		visible = current->as<Image> ()->visible->value->getBool ();
+	    } else if (current->is<Text> ()) {
+		visible = current->as<Text> ()->visible->value->getBool ();
+	    } else if (current->is<Particle> ()) {
+		visible = current->as<Particle> ()->visible->value->getBool ();
+	    }
+
+	    if (!visible) {
+		return false;
+	    }
+	}
+
+	self = false;
+
+	if (!current->parent.has_value ()) {
+	    break;
+	}
+
+	const CObject* parent = this->getScene ().getObject (*current->parent);
+	if (parent == nullptr) {
+	    break;
+	}
+
+	current = &parent->getObject ();
+    }
+
+    return true;
+}
+
 Wallpapers::CScene& CObject::getScene () const { return this->m_scene; }
 
 const AssetLocator& CObject::getAssetLocator () const { return this->getScene ().getAssetLocator (); }

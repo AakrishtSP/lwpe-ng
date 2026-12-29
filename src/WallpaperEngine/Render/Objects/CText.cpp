@@ -502,7 +502,7 @@ void CText::render () {
     if (!m_valid) {
 	return;
     }
-    if (!m_text.visible->value->getBool ()) {
+    if (!this->isVisibleInHierarchy ()) {
 	return;
     }
 

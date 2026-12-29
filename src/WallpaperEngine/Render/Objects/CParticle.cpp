@@ -259,7 +259,7 @@ void CParticle::setupChildren () {
 }
 
 void CParticle::render () {
-    if (!m_initialized || !m_particle.visible->value->getBool ()) {
+    if (!m_initialized || !this->isVisibleInHierarchy ()) {
 	return;
     }
 
