@@ -229,14 +229,11 @@ float fitFactor (int width, int height, GLint maxTextureSize) {
 } // namespace
 
 float CText::computeRequestedPixelSize () const {
-    // WE text objects often come with scale ~0.09, which would shrink glyphs
-    // rasterized at the plain pixel size to a few pixels on screen. Rasterize
-    // at higher resolution so that after the model scale is applied in render()
-    // the on-screen size matches the intended pointsize.
-    const glm::vec3 initialScale = this->resolveTransform (m_text).scale;
-    const float avgScale = (initialScale.x + initialScale.y) * 0.5f;
-    const float compensate = (avgScale > 0.0f && avgScale < 1.0f) ? std::min (1.0f / avgScale, 32.0f) : 1.0f;
-    const float pixelSize = m_text.pointSize->value->getFloat () * kScenePixelsPerPoint * compensate;
+    // Glyphs are rasterized at ~4 pixels per point in the object's local space; the object's
+    // own scale (applied through the model matrix in render()) then sets the on-screen size.
+    // Rasterizing larger to cancel out small object scales drew scaled-down text at the wrong
+    // size, so clocks and dates overlapped.
+    const float pixelSize = m_text.pointSize->value->getFloat () * kScenePixelsPerPoint;
 
     // a negative or NaN point size (e.g. from a script) can't be converted to unsigned
     if (!(pixelSize >= 1.0f)) {
