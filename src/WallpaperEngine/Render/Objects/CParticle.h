@@ -111,6 +111,7 @@ class CParticle final : public CRenderable, public Scripting::ScriptableObject {
 
 public:
     CParticle (Wallpapers::CScene& scene, const Particle& particle);
+    CParticle (Wallpapers::CScene& scene, const Particle& particle, const glm::mat4& localTransform, uint32_t childDepth);
     ~CParticle ();
 
     void setup () override;
@@ -165,6 +166,7 @@ protected:
     void renderSprites ();
     void renderRope ();
     void renderRopeTrail ();
+    void setupChildren ();
     void drawRopeBuffers (uint32_t vertexIndex, uint32_t indexOffset);
     void setupPass ();
     void setupGeometryCallbacks ();
@@ -272,6 +274,12 @@ private:
 
     // Random number generator
     std::mt19937 m_rng;
+
+    // Static child particle systems run on the parent's transform
+    std::vector<ParticleUniquePtr> m_childDefinitions;
+    std::vector<std::unique_ptr<CParticle>> m_staticChildren;
+    glm::mat4 m_localTransform { 1.0f };
+    uint32_t m_childDepth { 0 };
 
     bool m_initialized { false };
 };

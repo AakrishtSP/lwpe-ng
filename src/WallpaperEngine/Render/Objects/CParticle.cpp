@@ -1,6 +1,7 @@
 #include "CParticle.h"
 
 #include "WallpaperEngine/Data/Model/Property.h"
+#include "WallpaperEngine/Data/Parsers/ObjectParser.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Maths.h"
 #include "WallpaperEngine/Render/Utils/NoiseUtils.h"
@@ -18,8 +19,14 @@ using namespace WallpaperEngine::Render::Utils;
 using namespace WallpaperEngine::Data::Model;
 
 CParticle::CParticle (Wallpapers::CScene& scene, const Particle& particle) :
+    CParticle (scene, particle, glm::mat4 (1.0f), 0) { }
+
+CParticle::CParticle (
+    Wallpapers::CScene& scene, const Particle& particle, const glm::mat4& localTransform, uint32_t childDepth
+) :
     CObject (scene, particle), CRenderable (scene, particle, *particle.material->material),
-    ScriptableObject (scene, particle), m_particle (particle) {
+    ScriptableObject (scene, particle), m_particle (particle), m_localTransform (localTransform),
+    m_childDepth (childDepth) {
     this->registerProperty ("scale", *particle.scale->value);
     this->registerProperty ("angles", *particle.angles->value);
     this->registerProperty ("visible", *particle.visible->value);
@@ -186,7 +193,55 @@ void CParticle::setup () {
 	}
     }
 
-    m_initialized = true;
+	m_initialized = true;
+
+    setupChildren ();
+}
+
+void CParticle::setupChildren () {
+    if (m_childDepth >= 10) {
+	return;
+    }
+
+    const auto& project = getScene ().getScene ().project;
+    const auto vec3String = [] (const glm::vec3& v) {
+	return std::to_string (v.x) + " " + std::to_string (v.y) + " " + std::to_string (v.z);
+    };
+
+    for (const auto& child : m_particle.children) {
+	if (child.type != "static" || child.particleFile.empty ()) {
+	    continue;
+	}
+
+	// A static child is its own simulation anchored to the parent particle object's transform
+	const WallpaperEngine::Data::JSON::JSON childObject = {
+	    { "id", -1 },
+	    { "name", child.name.empty () ? child.particleFile : child.name },
+	    { "origin", vec3String (m_particle.origin->value->getVec3 ()) },
+	    { "scale", vec3String (m_particle.scale->value->getVec3 ()) },
+	    { "angles", vec3String (m_particle.angles->value->getVec3 ()) },
+	    { "particle", child.particleFile },
+	};
+
+	auto parsed = WallpaperEngine::Data::Parsers::ObjectParser::parse (childObject, project);
+	if (!parsed || !parsed->is<Particle> ()) {
+	    continue;
+	}
+
+	ParticleUniquePtr childParticle (static_cast<Particle*> (parsed.release ()));
+
+	glm::mat4 local (1.0f);
+	local = glm::translate (local, glm::vec3 (child.origin.x, -child.origin.y, child.origin.z));
+	local = glm::rotate (local, -child.angles.z, glm::vec3 (0.0f, 0.0f, 1.0f));
+	local = glm::rotate (local, child.angles.y, glm::vec3 (0.0f, 1.0f, 0.0f));
+	local = glm::rotate (local, -child.angles.x, glm::vec3 (1.0f, 0.0f, 0.0f));
+	local = glm::scale (local, child.scale);
+
+	auto sub = std::make_unique<CParticle> (getScene (), *childParticle, local, m_childDepth + 1);
+	sub->setup ();
+	m_childDefinitions.push_back (std::move (childParticle));
+	m_staticChildren.push_back (std::move (sub));
+    }
 }
 
 void CParticle::render () {
@@ -207,6 +262,9 @@ void CParticle::render () {
 	    }
 	} else {
 	    renderSprites ();
+	}
+	for (auto& child : m_staticChildren) {
+	    child->render ();
 	}
 	return;
     }
@@ -233,6 +291,10 @@ void CParticle::render () {
 	} else {
 	    renderSprites ();
 	}
+    }
+
+    for (auto& child : m_staticChildren) {
+	child->render ();
     }
 }
 
@@ -1922,6 +1984,9 @@ void CParticle::updateMatrices () {
     m_modelMatrix = glm::rotate (m_modelMatrix, angles.y, glm::vec3 (0, 1, 0));
     m_modelMatrix = glm::rotate (m_modelMatrix, -angles.x, glm::vec3 (1, 0, 0));
     m_modelMatrix = glm::scale (m_modelMatrix, scale);
+    if (m_childDepth > 0) {
+	m_modelMatrix = m_modelMatrix * m_localTransform;
+    }
     m_modelMatrixInverse = glm::inverse (m_modelMatrix);
 
     this->updateParticleViewProjection ();

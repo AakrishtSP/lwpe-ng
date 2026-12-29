@@ -827,8 +827,17 @@ ParticleControlPoint ObjectParser::parseParticleControlPoint (const JSON& it) {
 
 ParticleChild ObjectParser::parseParticleChild (const JSON& it, const Project& project) {
     std::string particleFile = "";
+    std::string name = "";
+    const auto nameIt = it.find ("name");
+    if (nameIt != it.end () && nameIt->is_string ()) {
+	name = nameIt->get<std::string> ();
+	// Wallpaper Engine stores the child particle file in "name" (e.g. "particles/presets/foo.json")
+	if (!name.empty ()) {
+	    particleFile = name;
+	}
+    }
     const auto particleIt = it.find ("particle");
-    if (particleIt != it.end () && particleIt->is_string ()) {
+    if (particleIt != it.end () && particleIt->is_string () && !particleIt->get<std::string> ().empty ()) {
 	particleFile = particleIt->get<std::string> ();
     }
 
@@ -836,12 +845,6 @@ ParticleChild ObjectParser::parseParticleChild (const JSON& it, const Project& p
     const auto typeIt = it.find ("type");
     if (typeIt != it.end () && typeIt->is_string ()) {
 	type = typeIt->get<std::string> ();
-    }
-
-    std::string name = "";
-    const auto nameIt = it.find ("name");
-    if (nameIt != it.end () && nameIt->is_string ()) {
-	name = nameIt->get<std::string> ();
     }
 
     // Helper lambda to parse vec3 fields that might be strings, arrays, single numbers, or missing
