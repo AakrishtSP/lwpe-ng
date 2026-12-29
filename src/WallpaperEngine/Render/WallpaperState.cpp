@@ -91,43 +91,15 @@ template <> void WallpaperState::updateTextureUVs<WallpaperState::TextureUVsScal
 }
 
 template <> void WallpaperState::updateTextureUVs<WallpaperState::TextureUVsScaling::ZoomFitUVs> () {
+    // CWallpaper::render letterboxes the fitted rect for this mode; the texture is sampled whole.
+    // Sampling outside 0..1 here instead stretched the first/last texture row into smeared bands
     this->resetUVs ();
-
-    const int viewportWidth = this->getViewportWidth ();
-    const int viewportHeight = this->getViewportHeight ();
-    int projectionWidth = this->getProjectionWidth ();
-    int projectionHeight = this->getProjectionHeight ();
-
-    const float m1 = static_cast<float> (viewportWidth) / projectionWidth;
-    const float m2 = static_cast<float> (viewportHeight) / projectionHeight;
-    const float m = std::min (m1, m2);
-    projectionWidth *= m;
-    projectionHeight *= m;
-
-    if (projectionWidth != viewportWidth) {
-	this->updateUs (projectionWidth, projectionHeight);
-    } else if (projectionHeight != viewportHeight) {
-	this->updateVs (projectionWidth, projectionHeight);
-    }
 }
 
 template <> void WallpaperState::updateTextureUVs<WallpaperState::TextureUVsScaling::DefaultUVs> () {
-    this->resetUVs ();
-
-    const int viewportWidth = this->getViewportWidth ();
-    const int viewportHeight = this->getViewportHeight ();
-    const int projectionWidth = this->getProjectionWidth ();
-    const int projectionHeight = this->getProjectionHeight ();
-
-    if ((viewportHeight > viewportWidth && projectionWidth >= projectionHeight)
-	|| (viewportWidth > viewportHeight && projectionHeight > projectionWidth)) {
-	updateUs (projectionWidth, projectionHeight);
-    }
-
-    if ((viewportWidth > viewportHeight && projectionWidth >= projectionHeight)
-	|| (viewportHeight > viewportWidth && projectionHeight > projectionWidth)) {
-	updateVs (projectionWidth, projectionHeight);
-    }
+    // Default covers the screen and clips, like fill. Extending the UVs past the texture edges
+    // (relying on clamp-to-edge) smeared the first/last pixel rows into the leftover bands
+    this->updateTextureUVs<WallpaperState::TextureUVsScaling::ZoomFillUVs> ();
 }
 
 template <WallpaperState::TextureUVsScaling T> void WallpaperState::updateTextureUVs () {

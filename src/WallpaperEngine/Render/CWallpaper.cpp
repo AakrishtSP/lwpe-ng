@@ -7,6 +7,8 @@
 #include "WallpaperEngine/Data/Model/Project.h"
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
 
+#include <cmath>
+
 using namespace WallpaperEngine::Render;
 
 CWallpaper::CWallpaper (
@@ -275,9 +277,40 @@ void CWallpaper::render (
 	ustart, vstart, uend, vstart, ustart, vend, ustart, vend, uend, vstart, uend, vend,
     };
 
-    glViewport (viewport.x, viewport.y, viewport.z, viewport.w);
+    // Fit keeps the whole wallpaper visible with its aspect ratio: draw it into a centered
+    // letterboxed rect and clear the bars black. The UVs are 0..1 in this mode, so nothing
+    // samples outside the texture (which used to smear the edge rows into the bars)
+    glm::ivec4 drawViewport = viewport;
+    if (!this->m_spanInfo.has_value ()
+	&& this->m_state.getTextureUVsScaling () == WallpaperState::TextureUVsScaling::ZoomFitUVs) {
+	const double projectionAspect = static_cast<double> (this->getWidth ()) / this->getHeight ();
+	const double viewportAspect = static_cast<double> (viewport.z) / viewport.w;
+	int drawWidth = viewport.z;
+	int drawHeight = viewport.w;
+
+	if (viewportAspect > projectionAspect) {
+	    drawWidth = static_cast<int> (std::lround (viewport.w * projectionAspect));
+	} else {
+	    drawHeight = static_cast<int> (std::lround (viewport.z / projectionAspect));
+	}
+
+	drawViewport = {
+	    viewport.x + (viewport.z - drawWidth) / 2, viewport.y + (viewport.w - drawHeight) / 2, drawWidth,
+	    drawHeight,
+	};
+    }
 
     glBindFramebuffer (GL_FRAMEBUFFER, this->m_destFramebuffer);
+
+    if (drawViewport != viewport) {
+	glEnable (GL_SCISSOR_TEST);
+	glScissor (viewport.x, viewport.y, viewport.z, viewport.w);
+	glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
+	glClear (GL_COLOR_BUFFER_BIT);
+	glDisable (GL_SCISSOR_TEST);
+    }
+
+    glViewport (drawViewport.x, drawViewport.y, drawViewport.z, drawViewport.w);
 
     glBindVertexArray (this->m_vaoBuffer);
 
