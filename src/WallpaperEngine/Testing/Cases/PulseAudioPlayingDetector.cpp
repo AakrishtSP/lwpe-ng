@@ -19,6 +19,7 @@
 using namespace WallpaperEngine;
 using Application::ApplicationContext;
 using Audio::Drivers::Detectors::PulseAudioPlayingDetector;
+using Audio::Drivers::Detectors::sinkInputIsOtherAppPlaying;
 using Render::Drivers::Detectors::FullScreenDetector;
 
 namespace {
@@ -173,6 +174,59 @@ TEST_CASE ("PulseAudioPlayingDetector doesn't hang on a server that never answer
     CHECK (worstUpdate < MAX_UPDATE_TIME);
     CHECK_FALSE (detector->isConnected ());
     CHECK_FALSE (detector->anythingPlaying ());
+}
+
+TEST_CASE ("PulseAudioPlayingDetector ignores own and inactive streams") {
+    pa_sink_input_info info {};
+    pa_proplist* properties = pa_proplist_new ();
+    info.proplist = properties;
+    info.volume.channels = 1;
+    info.volume.values[0] = PA_VOLUME_NORM;
+
+    const long ownPid = getpid ();
+
+    SECTION ("another process playing counts") {
+	pa_proplist_sets (properties, PA_PROP_APPLICATION_PROCESS_ID, "12345");
+	pa_proplist_sets (properties, PA_PROP_APPLICATION_NAME, "firefox");
+
+	CHECK (sinkInputIsOtherAppPlaying (info, ownPid));
+    }
+
+    SECTION ("our own process is ignored") {
+	pa_proplist_sets (properties, PA_PROP_APPLICATION_PROCESS_ID, std::to_string (ownPid).c_str ());
+	pa_proplist_sets (properties, PA_PROP_APPLICATION_NAME, "whatever");
+
+	CHECK_FALSE (sinkInputIsOtherAppPlaying (info, ownPid));
+    }
+
+    SECTION ("our own audio sinks are ignored even without a process id") {
+	pa_proplist_sets (properties, PA_PROP_APPLICATION_NAME, "linux-wallpaperengine");
+
+	CHECK_FALSE (sinkInputIsOtherAppPlaying (info, ownPid));
+    }
+
+    SECTION ("streams without a process id still count as another app") {
+	pa_proplist_sets (properties, PA_PROP_APPLICATION_NAME, "some-player");
+
+	CHECK (sinkInputIsOtherAppPlaying (info, ownPid));
+    }
+
+    SECTION ("corked, muted and zero-volume streams don't count") {
+	pa_proplist_sets (properties, PA_PROP_APPLICATION_NAME, "firefox");
+
+	info.corked = 1;
+	CHECK_FALSE (sinkInputIsOtherAppPlaying (info, ownPid));
+	info.corked = 0;
+
+	info.mute = 1;
+	CHECK_FALSE (sinkInputIsOtherAppPlaying (info, ownPid));
+	info.mute = 0;
+
+	info.volume.values[0] = PA_VOLUME_MUTED;
+	CHECK_FALSE (sinkInputIsOtherAppPlaying (info, ownPid));
+    }
+
+    pa_proplist_free (properties);
 }
 
 TEST_CASE ("PulseAudioPlayingDetector settings still apply without a server") {

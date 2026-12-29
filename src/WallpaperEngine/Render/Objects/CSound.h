@@ -20,6 +20,10 @@ public:
     ~CSound () override;
 
     void render () override;
+    /**
+     * Pauses/resumes wallpaper sound playback when the wallpaper itself is paused
+     */
+    void setPause (bool newState);
 
 protected:
     void load ();
@@ -36,6 +40,7 @@ private:
     size_t m_currentTrackIndex = 0;
     bool m_playlistLoop = false;
     bool m_shuffle = false;
+    bool m_paused = false;
     std::mt19937 m_rng { std::random_device {}() };
 
     const Sound& m_sound;

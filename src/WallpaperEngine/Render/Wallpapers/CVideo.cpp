@@ -4,6 +4,9 @@
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
 #include "WallpaperEngine/VideoPlayback/MPV/GLPlayer.h"
 
+#include <algorithm>
+#include <cmath>
+
 using namespace WallpaperEngine;
 using namespace WallpaperEngine::Render;
 using namespace WallpaperEngine::Render::Wallpapers;
@@ -28,7 +31,11 @@ CVideo::CVideo (
     // --silent disables audio (audio.enabled = false) and must mute video wallpapers too;
     // a volume of 0 mutes the mpv backend (matching what --volume 0 already does).
     const auto& audioSettings = this->getContext ().getApp ().getContext ().settings.audio;
-    this->m_player->setVolume (audioSettings.enabled ? audioSettings.volume * 100.0 / 128.0 : 0.0);
+    const double linearVolume
+	= audioSettings.enabled ? std::clamp (audioSettings.volume, 0, 128) / 128.0 : 0.0;
+    // mpv's volume property is cubic (volume 50 plays at 1/8 amplitude); convert the linear
+    // 0-128 volume used by the SDL sound path so both paths sound equally loud
+    this->m_player->setVolume (linearVolume > 0.0 ? 100.0 * std::cbrt (linearVolume) : 0.0);
     // make sure the video has at least one usage marked, this ensures the video plays
     this->m_player->incrementUsageCount ();
 }

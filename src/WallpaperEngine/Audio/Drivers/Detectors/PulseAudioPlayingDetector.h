@@ -5,6 +5,11 @@
 #include <pulse/pulseaudio.h>
 
 namespace WallpaperEngine::Audio::Drivers::Detectors {
+/**
+ * Decides whether a sink input belongs to another application that is actually playing audio
+ */
+bool sinkInputIsOtherAppPlaying (const pa_sink_input_info& info, long ownPid);
+
 class PulseAudioPlayingDetector final : public AudioPlayingDetector {
 public:
     explicit PulseAudioPlayingDetector (

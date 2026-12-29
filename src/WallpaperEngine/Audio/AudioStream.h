@@ -122,6 +122,16 @@ public:
      */
     [[nodiscard]] SDL_mutex* getMutex () const;
     /**
+     * @return If mixing for this stream is paused
+     */
+    [[nodiscard]] bool isPaused () const;
+    /**
+     * Pauses or resumes audio mixing for this stream while keeping the read position
+     *
+     * @param newState
+     */
+    void setPaused (bool newState = true);
+    /**
      * @return True if the stream has finished playing (reached EOF and not repeating)
      */
     [[nodiscard]] bool isFinished () const;
@@ -214,6 +224,8 @@ private:
     SDL_Thread* m_audioThread = nullptr;
     /** True when the read thread has finished (EOF reached and not repeating) */
     std::atomic<bool> m_finished { false };
+    /** True while mixing for this stream is paused */
+    std::atomic<bool> m_paused { false };
     /** Remaining size of the current packet being decoded */
     int m_audioPktSize = 0;
 };

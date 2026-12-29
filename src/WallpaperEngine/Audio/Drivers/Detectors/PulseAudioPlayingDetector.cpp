@@ -1,6 +1,8 @@
 #include "PulseAudioPlayingDetector.h"
 #include "WallpaperEngine/Logging/Log.h"
 
+#include <cstdlib>
+#include <cstring>
 #include <unistd.h>
 
 namespace WallpaperEngine::Audio::Drivers::Detectors {
@@ -15,6 +17,40 @@ namespace {
     constexpr int MAX_EVENTS_PER_FRAME = 32;
 } // namespace
 
+bool sinkInputIsOtherAppPlaying (const pa_sink_input_info& info, const long ownPid) {
+    if (info.corked || info.mute) {
+	return false;
+    }
+
+    if (info.volume.channels > 0 && pa_cvolume_avg (&info.volume) == PA_VOLUME_MUTED) {
+	return false;
+    }
+
+    // SDL and mpv don't publish application.process.id through PipeWire; identify our own
+    // streams by the application name they are given instead (see SDLAudioDriver/GLPlayer).
+    const char* name
+	= info.proplist != nullptr ? pa_proplist_gets (info.proplist, PA_PROP_APPLICATION_NAME) : nullptr;
+
+    if (name != nullptr && std::strcmp (name, "linux-wallpaperengine") == 0) {
+	return false;
+    }
+
+    const char* value
+	= info.proplist != nullptr ? pa_proplist_gets (info.proplist, PA_PROP_APPLICATION_PROCESS_ID) : nullptr;
+
+    if (value != nullptr) {
+	char* end = nullptr;
+	const long pid = std::strtol (value, &end, 10);
+	if (end != value && pid == ownPid) {
+	    return false;
+	}
+    }
+
+    // A stream without a process id still belongs to another app; ignoring those made
+    // automute miss clients that don't publish the property
+    return true;
+}
+
 void sinkInputInfoCallback (pa_context* context, const pa_sink_input_info* info, int eol, void* userdata) {
     auto* detector = static_cast<PulseAudioPlayingDetector*> (userdata);
 
@@ -22,14 +58,7 @@ void sinkInputInfoCallback (pa_context* context, const pa_sink_input_info* info,
 	return;
     }
 
-    if (info->proplist == nullptr) {
-	return;
-    }
-
-    // get processid
-    const char* value = pa_proplist_gets (info->proplist, PA_PROP_APPLICATION_PROCESS_ID);
-
-    if (value && strtol (value, nullptr, 10) != getpid () && pa_cvolume_avg (&info->volume) != PA_VOLUME_MUTED) {
+    if (sinkInputIsOtherAppPlaying (*info, getpid ())) {
 	detector->setIsPlaying (true);
     }
 }

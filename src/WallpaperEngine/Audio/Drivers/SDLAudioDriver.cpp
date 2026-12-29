@@ -23,14 +23,16 @@ void audio_callback (void* userdata, uint8_t* streamData, int length) {
 	uint8_t* streamDataPointer = streamData;
 	int streamLength = length;
 
-	// sound is not initialized or stopped and is not in loop mode
+	// sound is not initialized, paused or stopped and is not in loop mode
 	// ignore mixing it in
-	if (!buffer->stream->isInitialized ()) {
+	if (!buffer->stream->isInitialized () || buffer->stream->isPaused ()) {
 	    continue;
 	}
 
-	// check if queue is empty and signal the read thread
-	if (buffer->stream->isQueueEmpty ()) {
+	// Only wake the read thread and skip when neither decoded samples nor queued packets are
+	// left. Checking the packet queue alone dropped the tail already decoded into audio_buf
+	// whenever the queue caught up between two audio callbacks.
+	if (buffer->audio_buf_index >= buffer->audio_buf_size && buffer->stream->isQueueEmpty ()) {
 	    SDL_CondSignal (buffer->stream->getWaitCondition ());
 	    continue;
 	}

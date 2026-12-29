@@ -695,6 +695,10 @@ bool AudioStream::isQueueEmpty () const {
     return empty;
 }
 
+bool AudioStream::isPaused () const { return this->m_paused.load (); }
+
+void AudioStream::setPaused (const bool newState) { this->m_paused.store (newState); }
+
 bool AudioStream::isFinished () const {
     // Stream is finished if the read thread has marked it as finished AND the queue is empty
     // (all remaining packets have been played)

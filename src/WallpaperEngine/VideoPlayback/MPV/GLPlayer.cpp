@@ -272,6 +272,12 @@ void GLPlayer::init () {
     mpv_set_option_string (this->m_handle, "clipboard-backends", "vo");
     mpv_set_option_string (this->m_handle, "profile", "fast");
     mpv_set_option_string (this->m_handle, "untimed", this->m_untimed ? "yes" : "no");
+    // Keep our own video/audio sinks identifiable for automute
+    mpv_set_option_string (this->m_handle, "audio-client-name", "linux-wallpaperengine");
+    if (this->m_volume <= 0.0) {
+	// Scene video textures and --silent/--volume 0 videos should not open audio output at all
+	mpv_set_option_string (this->m_handle, "audio", "no");
+    }
 
     if (mpv_initialize (this->m_handle) < 0) {
 	sLog.exception ("Could not initialize mpv context");

@@ -349,6 +349,14 @@ void CScene::addObjectToRenderOrder (const Object& object) {
 ScriptEngine& CScene::getScriptEngine () const { return *this->m_scriptEngine; }
 Camera& CScene::getCamera () const { return *this->m_camera; }
 
+void CScene::setPause (const bool newState) {
+    for (const auto& cur : this->m_objectsByRenderOrder) {
+	if (cur->is<Objects::CSound> ()) {
+	    cur->as<Objects::CSound> ()->setPause (newState);
+	}
+    }
+}
+
 void CScene::renderFrame (const glm::ivec4& viewport) {
     // ensure the virtual mouse position is up to date
     this->updateMouse (viewport);

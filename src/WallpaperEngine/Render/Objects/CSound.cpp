@@ -1,5 +1,6 @@
 #include <SDL.h>
 #include <algorithm>
+#include <ranges>
 
 #include "CSound.h"
 
@@ -96,6 +97,7 @@ Audio::AudioStream* CSound::createStreamForTrack (size_t trackIndex) {
 
     // Individual tracks don't loop; the playlist loops as a whole if playbackmode is "loop"
     stream->setRepeat (false);
+    stream->setPaused (this->m_paused);
 
     // Track this stream for cleanup
     this->m_allStreams.push_back (stream);
@@ -168,5 +170,13 @@ void CSound::render () {
 
     if (it->second->isFinished ()) {
 	this->playNextTrack ();
+    }
+}
+
+void CSound::setPause (const bool newState) {
+    this->m_paused = newState;
+
+    for (auto* stream : this->m_activeStream | std::views::values) {
+	stream->setPaused (newState);
     }
 }
