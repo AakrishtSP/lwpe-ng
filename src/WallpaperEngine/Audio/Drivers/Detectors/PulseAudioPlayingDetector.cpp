@@ -30,8 +30,17 @@ bool sinkInputIsOtherAppPlaying (const pa_sink_input_info& info, const long ownP
     // streams by the application name they are given instead (see SDLAudioDriver/GLPlayer).
     const char* name
 	= info.proplist != nullptr ? pa_proplist_gets (info.proplist, PA_PROP_APPLICATION_NAME) : nullptr;
+    const char* binary
+	= info.proplist != nullptr ? pa_proplist_gets (info.proplist, PA_PROP_APPLICATION_PROCESS_BINARY) : nullptr;
 
     if (name != nullptr && std::strcmp (name, "linux-wallpaperengine") == 0) {
+	return false;
+    }
+
+    // Speech Dispatcher keeps a dummy sink input open for its output module; it never
+    // produces audible playback and must not keep the wallpaper muted
+    if ((name != nullptr && std::strcmp (name, "speech-dispatcher-dummy") == 0)
+	|| (binary != nullptr && std::strcmp (binary, "sd_dummy") == 0)) {
 	return false;
     }
 

@@ -211,6 +211,16 @@ TEST_CASE ("PulseAudioPlayingDetector ignores own and inactive streams") {
 	CHECK (sinkInputIsOtherAppPlaying (info, ownPid));
     }
 
+    SECTION ("Speech Dispatcher's dummy sink input is ignored") {
+	pa_proplist_sets (properties, PA_PROP_APPLICATION_PROCESS_ID, "12345");
+	pa_proplist_sets (properties, PA_PROP_APPLICATION_NAME, "speech-dispatcher-dummy");
+	CHECK_FALSE (sinkInputIsOtherAppPlaying (info, ownPid));
+
+	pa_proplist_sets (properties, PA_PROP_APPLICATION_NAME, "other");
+	pa_proplist_sets (properties, PA_PROP_APPLICATION_PROCESS_BINARY, "sd_dummy");
+	CHECK_FALSE (sinkInputIsOtherAppPlaying (info, ownPid));
+    }
+
     SECTION ("corked, muted and zero-volume streams don't count") {
 	pa_proplist_sets (properties, PA_PROP_APPLICATION_NAME, "firefox");
 
