@@ -156,46 +156,68 @@ template auto vector_get<3> (DynamicValue& value) -> decltype (auto);
 template auto vector_get<4> (DynamicValue& value) -> decltype (auto);
 
 template <int components>
-JSValue vector_property_get (JSContext* ctx, JSValueConst obj_val, JSAtom atom, JSValueConst receiver) {
+int vector_property_get (JSContext* ctx, JSPropertyDescriptor* desc, JSValueConst obj_val, JSAtom atom) {
     JSClassID classId = 0;
 
     auto* container = static_cast<VectorOpaqueContainer<components>*> (JS_GetAnyOpaque (obj_val, &classId));
 
-    VEC_MAGIC_CHECK_EXCEPTION (container, components);
+    if (!container || container->magic != (int) (VEC_OPAQUE_MAGIC + components)) {
+	return 0;
+    }
 
     const char* name = JS_AtomToCString (ctx, atom);
 
     if (name == nullptr) {
-	return JS_EXCEPTION;
+	return -1;
     }
 
     ScopeGuard guard ([=] { JS_FreeCString (ctx, name); });
     const auto value = vector_get<components> (container->value);
+    double component = 0.0;
+    bool found = false;
 
     if (strcmp (name, "x") == 0) {
-	return JS_NewFloat64 (ctx, value.x);
-    }
-    if (strcmp (name, "y") == 0) {
-	return JS_NewFloat64 (ctx, value.y);
-    }
-    if constexpr (components >= 3) {
+	component = value.x;
+	found = true;
+    } else if (strcmp (name, "y") == 0) {
+	component = value.y;
+	found = true;
+    } else if constexpr (components >= 3) {
 	if (strcmp (name, "z") == 0) {
-	    return JS_NewFloat64 (ctx, value.z);
-	}
-
-	if constexpr (components >= 4) {
+	    component = value.z;
+	    found = true;
+	} else if constexpr (components >= 4) {
 	    if (strcmp (name, "w") == 0) {
-		return JS_NewFloat64 (ctx, value.w);
+		component = value.w;
+		found = true;
 	    }
 	}
     }
 
-    return JS_EXCEPTION;
+    if (!found) {
+	// not one of the vector components: let the normal property lookup reach the prototype
+	return 0;
+    }
+
+    if (desc != nullptr) {
+	desc->flags = JS_PROP_ENUMERABLE | JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE;
+	desc->value = JS_NewFloat64 (ctx, component);
+	desc->getter = JS_UNDEFINED;
+	desc->setter = JS_UNDEFINED;
+    }
+
+    return 1;
 }
 
-template JSValue vector_property_get<2> (JSContext* ctx, JSValueConst obj_val, JSAtom atom, JSValueConst receiver);
-template JSValue vector_property_get<3> (JSContext* ctx, JSValueConst obj_val, JSAtom atom, JSValueConst receiver);
-template JSValue vector_property_get<4> (JSContext* ctx, JSValueConst obj_val, JSAtom atom, JSValueConst receiver);
+template int vector_property_get<2> (
+    JSContext* ctx, JSPropertyDescriptor* desc, JSValueConst obj_val, JSAtom atom
+);
+template int vector_property_get<3> (
+    JSContext* ctx, JSPropertyDescriptor* desc, JSValueConst obj_val, JSAtom atom
+);
+template int vector_property_get<4> (
+    JSContext* ctx, JSPropertyDescriptor* desc, JSValueConst obj_val, JSAtom atom
+);
 
 template <int components>
 int vector_property_set (
@@ -209,6 +231,7 @@ int vector_property_set (
     int tag = JS_VALUE_GET_TAG (val);
 
     if (tag != JS_TAG_INT && !JS_TAG_IS_FLOAT64 (tag)) {
+	JS_ThrowTypeError (ctx, "Vector components must be numbers");
 	return -1;
     }
 
@@ -259,7 +282,7 @@ int vector_property_set (
     }
 
     if (into == nullptr) {
-	return -1;
+	return 0;
     }
 
     double value = 0;
@@ -270,7 +293,7 @@ int vector_property_set (
 
     container->value.update (vec, DynamicValue::UpdateSource::Script);
 
-    return 0;
+    return 1;
 }
 
 template int vector_property_set<2> (
@@ -386,7 +409,36 @@ JSValue vector_constructor (JSContext* ctx, JSValueConst new_target, int argc, J
 
     VEC_MAGIC_CHECK_EXCEPTION (container, components);
 
-    container->value.update (vector_get<components> (ctx, argv[0]), DynamicValue::UpdateSource::Initialization);
+    if (argc == 1) {
+	container->value.update (vector_get<components> (ctx, argv[0]), DynamicValue::UpdateSource::Initialization);
+    } else {
+	double values[components] = { 0.0 };
+	for (int i = 0; i < components && i < argc; ++i) {
+	    JS_ToFloat64 (ctx, &values[i], argv[i]);
+	}
+	if constexpr (components == 2) {
+	    container->value.update (
+		glm::vec2 (static_cast<float> (values[0]), static_cast<float> (values[1])),
+		DynamicValue::UpdateSource::Initialization
+	    );
+	} else if constexpr (components == 3) {
+	    container->value.update (
+		glm::vec3 (
+		    static_cast<float> (values[0]), static_cast<float> (values[1]),
+		    static_cast<float> (values[2])
+		),
+		DynamicValue::UpdateSource::Initialization
+	    );
+	} else {
+	    container->value.update (
+		glm::vec4 (
+		    static_cast<float> (values[0]), static_cast<float> (values[1]),
+		    static_cast<float> (values[2]), static_cast<float> (values[3])
+		),
+		DynamicValue::UpdateSource::Initialization
+	    );
+	}
+    }
 
     return result;
 }
@@ -816,7 +868,7 @@ VectorAdapter<components>::VectorAdapter (ScriptEngine& engine) :
     ObjectAdapter (engine), m_instanceId (++VectorAdapterInstanceId), m_name ("Vec" + std::to_string (components)),
     m_exoticMethods (
 	{
-	    .get_property = vector_property_get<components>,
+	    .get_own_property = vector_property_get<components>,
 	    .set_property = vector_property_set<components>,
 	}
     ) {
@@ -840,6 +892,7 @@ VectorAdapter<components>::VectorAdapter (ScriptEngine& engine) :
     );
 
     JS_SetConstructor (this->m_engine.getContext (), ctor, m_prototype);
+    this->m_constructor = ctor;
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), m_prototype, "copy",
 	JS_NewCFunction (this->m_engine.getContext (), vector_copy<components>, "copy", 0), JS_PROP_ENUMERABLE
@@ -924,12 +977,14 @@ VectorAdapter<components>::VectorAdapter (ScriptEngine& engine) :
     );
 
     JS_SetClassProto (this->m_engine.getContext (), this->m_classId, m_prototype);
-    JS_FreeValue (this->m_engine.getContext (), ctor);
 }
 
 template <int components> VectorAdapter<components>::~VectorAdapter () {
     vectorAdapterInstances<components>.erase (this->m_instanceId);
 
+    // The constructor and prototype are still owned by this adapter (not by the global or
+    // objects created from it)
+    JS_FreeValue (this->m_engine.getContext (), this->m_constructor);
     JS_FreeValue (this->m_engine.getContext (), m_prototype);
 }
 

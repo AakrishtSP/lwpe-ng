@@ -47,7 +47,7 @@ class ScriptEngine {
 public:
     struct LoadedModule {
 	DynamicValue& value;
-	JSValue module;
+	ScriptLayerHandle handle;
     };
     struct JSObjectAdapters {
 	std::unique_ptr<Adapters::VectorAdapter<4>> vec4;
@@ -73,6 +73,13 @@ public:
      * @param resolution Number of bands per channel (16, 32 or 64)
      */
     JSValue registerAudioBuffers (int resolution);
+
+    /**
+     * Applies a JS value to a dynamic property (used by SceneScript layer setters)
+     *
+     * @return true if the value could be converted
+     */
+    bool updateDynamicValue (Data::Model::DynamicValue& target, JSValueConst source);
 
     /**
      * Evaluate a WallpaperEngine script's update() function.
@@ -158,6 +165,9 @@ private:
 
     void installBuiltins ();
     void updateAudioBuffers ();
+    ScriptLayerHandle createObjectScript (
+	const std::string& source, std::map<std::string, UserSettingUniquePtr>& properties, ScriptableObject& object
+    );
 
     void notifyMediaUpdate (const Media::MediaSource::MediaInfo& media);
 

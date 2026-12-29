@@ -1,6 +1,7 @@
 #include "ScriptableObject.h"
 
 #include "ScriptEngine.h"
+#include "WallpaperEngine/Data/Model/DynamicValue.h"
 #include "WallpaperEngine/Data/Utils/ScopeGuard.h"
 
 #include <ranges>
@@ -16,14 +17,23 @@ ScriptableObject::ScriptableObject (Wallpapers::CScene& scene, const Object& obj
     this->registerProperty ("visible", *object.groupVisible->value);
 }
 
+ScriptableObject::~ScriptableObject () = default;
+
 DynamicValue& ScriptableObject::getProperty (const std::string& name) {
     const auto it = this->m_properties.find (name);
 
-    if (it == this->m_properties.end ()) {
-	sLog.exception ("Property '" + name + "' not found on object '" + this->getObject ().name + "'");
+    if (it != this->m_properties.end ()) {
+	return it->second.value;
     }
 
-    return it->second.value;
+    // SceneScript layers can carry script-only properties (alignment, etc.) that have no
+    // renderer backing; keep them in a per-object store so reads and writes still work.
+    auto& value = this->m_extraProperties[name];
+    if (value == nullptr) {
+	value = std::make_unique<DynamicValue> ();
+    }
+
+    return *value;
 }
 
 const std::map<std::string, ScriptableObject::PropertyEntry>& ScriptableObject::getProperties () const {
@@ -31,13 +41,12 @@ const std::map<std::string, ScriptableObject::PropertyEntry>& ScriptableObject::
 }
 
 void ScriptableObject::registerProperty (const std::string& name, DynamicValue& value) {
-    auto inserted = this->m_properties.emplace (
-	name, PropertyEntry { .key = name + "_" + std::to_string (this->getId ()), .value = value }
-    );
+    const std::string key = name + "_" + std::to_string (this->getId ());
 
-    if (!inserted.second) {
-	return;
-    }
+    // Derived objects (CImage, ...) register the properties their renderer actually reads
+    // after the base ObjectData ones; the later registration must win for SceneScript writes.
+    this->m_properties.erase (name);
+    this->m_properties.emplace (name, PropertyEntry { .key = key, .value = value });
 
-    this->getScene ().getScriptEngine ().queueScript (inserted.first->second.key, inserted.first->second.value, *this);
+    this->getScene ().getScriptEngine ().queueScript (key, value, *this);
 }

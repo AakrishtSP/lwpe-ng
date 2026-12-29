@@ -4,6 +4,7 @@
 #include "ScriptEngine.h"
 #include "ScriptableObject.h"
 #include "WallpaperEngine/Data/Utils/ScopeGuard.h"
+#include "WallpaperEngine/Render/CObject.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 
 using namespace WallpaperEngine::Scripting;
@@ -187,6 +188,64 @@ JSValue get_layer (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst
     return JS_EXCEPTION;
 }
 
+JSValue get_layer_index (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    if (argc != 1) {
+	return JS_EXCEPTION;
+    }
+
+    auto* container = get_opaque (this_val);
+    auto* object = WallpaperEngine::Scripting::Adapters::scriptableObjectFromValue (ctx, argv[0]);
+
+    if (object == nullptr) {
+	return JS_NewInt32 (ctx, -1);
+    }
+
+    return JS_NewInt32 (
+	ctx, container->getScene ().getObjectRenderIndex (dynamic_cast<WallpaperEngine::Render::CObject*> (object))
+    );
+}
+
+JSValue create_layer (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    if (argc != 1 || !JS_IsString (argv[0])) {
+	return JS_EXCEPTION;
+    }
+
+    auto* container = get_opaque (this_val);
+    const char* modelPath = JS_ToCString (ctx, argv[0]);
+
+    if (modelPath == nullptr) {
+	return JS_EXCEPTION;
+    }
+
+    ScopeGuard guard ([=] { JS_FreeCString (ctx, modelPath); });
+    auto* object = container->getScene ().createScriptedLayer (modelPath);
+
+    if (object == nullptr) {
+	return JS_UNDEFINED;
+    }
+
+    return container->getEngine ().getAdapters ().object->instantiate (*object);
+}
+
+JSValue sort_layer (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    if (argc != 2) {
+	return JS_EXCEPTION;
+    }
+
+    auto* container = get_opaque (this_val);
+    auto* object = WallpaperEngine::Scripting::Adapters::scriptableObjectFromValue (ctx, argv[0]);
+
+    if (object == nullptr) {
+	return JS_UNDEFINED;
+    }
+
+    int index = 0;
+    JS_ToInt32 (ctx, &index, argv[1]);
+    container->getScene ().sortObjectRenderOrder (dynamic_cast<WallpaperEngine::Render::CObject*> (object), index);
+
+    return JS_UNDEFINED;
+}
+
 JSValue scene_set_value (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) { return JS_EXCEPTION; }
 
 SceneObject::SceneObject (ScriptEngine& engine, Render::Wallpapers::CScene& scene) :
@@ -303,6 +362,18 @@ SceneObject::SceneObject (ScriptEngine& engine, Render::Wallpapers::CScene& scen
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_instance, "getLayer",
 	JS_NewCFunction (this->m_engine.getContext (), get_layer, "getLayer", 1), JS_PROP_ENUMERABLE
+    );
+    JS_DefinePropertyValueStr (
+	this->m_engine.getContext (), this->m_instance, "getLayerIndex",
+	JS_NewCFunction (this->m_engine.getContext (), get_layer_index, "getLayerIndex", 1), JS_PROP_ENUMERABLE
+    );
+    JS_DefinePropertyValueStr (
+	this->m_engine.getContext (), this->m_instance, "createLayer",
+	JS_NewCFunction (this->m_engine.getContext (), create_layer, "createLayer", 1), JS_PROP_ENUMERABLE
+    );
+    JS_DefinePropertyValueStr (
+	this->m_engine.getContext (), this->m_instance, "sortLayer",
+	JS_NewCFunction (this->m_engine.getContext (), sort_layer, "sortLayer", 2), JS_PROP_ENUMERABLE
     );
     // TODO: ADD REST OF THE METHODS
 }

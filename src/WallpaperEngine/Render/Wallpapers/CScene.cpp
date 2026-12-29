@@ -13,8 +13,10 @@
 
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
 #include "WallpaperEngine/Data/Parsers/ObjectParser.h"
+#include "WallpaperEngine/Scripting/ScriptableObject.h"
 
 #include <cmath>
+#include <filesystem>
 #include <ranges>
 
 extern float g_Time;
@@ -354,6 +356,75 @@ void CScene::setPause (const bool newState) {
 	if (cur->is<Objects::CSound> ()) {
 	    cur->as<Objects::CSound> ()->setPause (newState);
 	}
+    }
+}
+
+int CScene::getObjectRenderIndex (const CObject* object) const {
+    const auto it = std::ranges::find (this->m_objectsByRenderOrder, object);
+
+    if (it == this->m_objectsByRenderOrder.end ()) {
+	return -1;
+    }
+
+    return static_cast<int> (std::distance (this->m_objectsByRenderOrder.begin (), it));
+}
+
+void CScene::sortObjectRenderOrder (CObject* object, int index) {
+    const auto it = std::ranges::find (this->m_objectsByRenderOrder, object);
+
+    if (it == this->m_objectsByRenderOrder.end ()) {
+	return;
+    }
+
+    this->m_objectsByRenderOrder.erase (it);
+    index = std::clamp (index, 0, static_cast<int> (this->m_objectsByRenderOrder.size ()));
+    this->m_objectsByRenderOrder.insert (this->m_objectsByRenderOrder.begin () + index, object);
+}
+
+Scripting::ScriptableObject* CScene::createScriptedLayer (const std::string& modelPath) {
+    std::string resolved = modelPath;
+
+    try {
+	this->getAssetLocator ().readString (resolved);
+    } catch (const std::exception&) {
+	// Workshop packages rewrite model paths under models/workshop/<id>/, while scripts keep
+	// referring to the author's models/<name> path. Resolve by matching an existing model.
+	const auto basename = std::filesystem::path (resolved).filename ();
+
+	for (const auto& object : this->getScene ().objects) {
+	    if (!object->is<Image> ()) {
+		continue;
+	    }
+
+	    const auto& filename = object->as<Image> ()->model->filename;
+
+	    if (std::filesystem::path (filename).filename () == basename) {
+		resolved = filename;
+		break;
+	    }
+	}
+    }
+
+    try {
+	Data::JSON::JSON desc = Data::JSON::JSON::object ();
+	desc["id"] = this->m_nextScriptedObjectId++;
+	desc["name"] = "script_layer";
+	desc["image"] = resolved;
+	desc["visible"] = true;
+
+	this->m_scriptedObjects.push_back (ObjectParser::parse (desc, this->getScene ().project));
+
+	auto* renderObject = this->createObject (*this->m_scriptedObjects.back ());
+
+	if (renderObject == nullptr) {
+	    return nullptr;
+	}
+
+	this->m_objectsByRenderOrder.push_back (renderObject);
+	return dynamic_cast<Scripting::ScriptableObject*> (renderObject);
+    } catch (const std::exception& e) {
+	sLog.error ("Cannot create script layer from ", resolved, ": ", e.what ());
+	return nullptr;
     }
 }
 

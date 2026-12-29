@@ -14,4 +14,9 @@ private:
     JSClassExoticMethods m_exoticMethods;
     std::string m_name;
 };
+
+/**
+ * @return The scriptable object behind a thisLayer/thisLayer-like JS value, or nullptr
+ */
+ScriptableObject* scriptableObjectFromValue (JSContext* ctx, JSValueConst value);
 }

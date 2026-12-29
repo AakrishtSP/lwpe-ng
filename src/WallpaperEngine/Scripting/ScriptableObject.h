@@ -15,7 +15,7 @@ public:
     };
 
     ScriptableObject (Wallpapers::CScene& scene, const Object& object);
-    virtual ~ScriptableObject () = default;
+    ~ScriptableObject () override;
 
     DynamicValue& getProperty (const std::string& name);
 
@@ -26,5 +26,6 @@ protected:
 
 private:
     std::map<std::string, PropertyEntry> m_properties;
+    std::map<std::string, DynamicValueUniquePtr> m_extraProperties;
 };
 }

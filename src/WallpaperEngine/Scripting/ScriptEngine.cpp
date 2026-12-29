@@ -106,46 +106,47 @@ JSValue ScriptEngine::dynamicToJs (DynamicValue& value) const {
     }
 }
 
-static void jsToDynamicValue (JSContext* ctx, JSValue val, DynamicValue& source) {
-    if (JS_IsException (val)) {
-	return;
+bool ScriptEngine::updateDynamicValue (DynamicValue& target, JSValueConst source) {
+    if (!this->m_context || JS_IsException (source)) {
+	return false;
     }
 
-    // scalar types returned directly
-    int tag = JS_VALUE_GET_TAG (val);
+    const int tag = JS_VALUE_GET_TAG (source);
 
     if (tag == JS_TAG_UNDEFINED || tag == JS_TAG_UNINITIALIZED || tag == JS_TAG_NULL) {
-	source.update (DynamicValue::UpdateSource::Script);
-	return;
-    }
-
-    if (tag == JS_TAG_INT) {
-	source.update (JS_VALUE_GET_INT (val), DynamicValue::UpdateSource::Script);
-	return;
+	return false;
     }
 
     if (tag == JS_TAG_BOOL) {
-	source.update (static_cast<bool> (JS_VALUE_GET_BOOL (val)), DynamicValue::UpdateSource::Script);
+	target.update (JS_VALUE_GET_BOOL (source) != 0, DynamicValue::UpdateSource::Script);
+	return true;
+    }
+
+    if (tag == JS_TAG_INT) {
+	target.update (JS_VALUE_GET_INT (source), DynamicValue::UpdateSource::Script);
+	return true;
     }
 
     if (JS_TAG_IS_FLOAT64 (tag)) {
-	source.update (static_cast<float> (JS_VALUE_GET_FLOAT64 (val)), DynamicValue::UpdateSource::Script);
-	return;
+	double value = 0.0;
+	JS_ToFloat64 (this->m_context, &value, source);
+	target.update (static_cast<float> (value), DynamicValue::UpdateSource::Script);
+	return true;
     }
 
     if (tag == JS_TAG_STRING) {
-	const char* str = JS_ToCString (ctx, val);
-	source.update (str == nullptr ? "" : str, DynamicValue::UpdateSource::Script);
-	JS_FreeCString (ctx, str);
-	return;
+	const char* str = JS_ToCString (this->m_context, source);
+	target.update (str == nullptr ? std::string () : std::string (str), DynamicValue::UpdateSource::Script);
+	JS_FreeCString (this->m_context, str);
+	return true;
     }
 
-    // look into the object and extract x/y/z/w properties
     if (tag == JS_TAG_OBJECT) {
-	JSValue x = JS_GetPropertyStr (ctx, val, "x");
-	JSValue y = JS_GetPropertyStr (ctx, val, "y");
-	JSValue z = JS_GetPropertyStr (ctx, val, "z");
-	JSValue w = JS_GetPropertyStr (ctx, val, "w");
+	JSContext* ctx = this->m_context;
+	JSValue x = JS_GetPropertyStr (ctx, source, "x");
+	JSValue y = JS_GetPropertyStr (ctx, source, "y");
+	JSValue z = JS_GetPropertyStr (ctx, source, "z");
+	JSValue w = JS_GetPropertyStr (ctx, source, "w");
 	ScopeGuard guard ([=] {
 	    JS_FreeValue (ctx, x);
 	    JS_FreeValue (ctx, y);
@@ -154,26 +155,34 @@ static void jsToDynamicValue (JSContext* ctx, JSValue val, DynamicValue& source)
 	});
 
 	if (!JS_IsNumber (x) || !JS_IsNumber (y)) {
-	    sLog.exception ("Vector's x and y components must be numbers");
+	    return false;
 	}
 
-	double xVal = 0.0f, yVal = 0.0f, zVal = 0.0f, wVal = 0.0f;
+	double xVal = 0.0, yVal = 0.0, zVal = 0.0, wVal = 0.0;
 
 	JS_ToFloat64 (ctx, &xVal, x);
 	JS_ToFloat64 (ctx, &yVal, y);
 
+	if (JS_IsNumber (z)) {
+	    JS_ToFloat64 (ctx, &zVal, z);
+	}
+
+	if (JS_IsNumber (w)) {
+	    JS_ToFloat64 (ctx, &wVal, w);
+	}
+
 	if (!JS_IsNumber (z)) {
-	    source.update (glm::vec2 (xVal, yVal), DynamicValue::UpdateSource::Script);
-	    return;
+	    target.update (glm::vec2 (xVal, yVal), DynamicValue::UpdateSource::Script);
+	} else if (!JS_IsNumber (w)) {
+	    target.update (glm::vec3 (xVal, yVal, zVal), DynamicValue::UpdateSource::Script);
+	} else {
+	    target.update (glm::vec4 (xVal, yVal, zVal, wVal), DynamicValue::UpdateSource::Script);
 	}
 
-	if (!JS_IsNumber (w)) {
-	    source.update (glm::vec3 (xVal, yVal, zVal), DynamicValue::UpdateSource::Script);
-	    return;
-	}
-
-	source.update (glm::vec4 (xVal, yVal, zVal, wVal), DynamicValue::UpdateSource::Script);
+	return true;
     }
+
+    return false;
 }
 
 ScriptEngine::ScriptEngine (Wallpapers::CScene& scene, Media::MediaSource& mediaSource) :
@@ -246,6 +255,18 @@ ScriptEngine::ScriptEngine (Wallpapers::CScene& scene, Media::MediaSource& media
     JS_DefinePropertyValueStr (
 	this->m_context, this->m_globalThis, "shared", JS_NewObject (this->m_context), JS_PROP_ENUMERABLE
     );
+    JS_DefinePropertyValueStr (
+	this->m_context, this->m_globalThis, "Vec2", JS_DupValue (this->m_context, this->m_adapters.vec2->getConstructor ()),
+	JS_PROP_ENUMERABLE
+    );
+    JS_DefinePropertyValueStr (
+	this->m_context, this->m_globalThis, "Vec3", JS_DupValue (this->m_context, this->m_adapters.vec3->getConstructor ()),
+	JS_PROP_ENUMERABLE
+    );
+    JS_DefinePropertyValueStr (
+	this->m_context, this->m_globalThis, "Vec4", JS_DupValue (this->m_context, this->m_adapters.vec4->getConstructor ()),
+	JS_PROP_ENUMERABLE
+    );
 }
 
 ScriptEngine::~ScriptEngine () {
@@ -258,10 +279,6 @@ ScriptEngine::~ScriptEngine () {
 	JS_FreeValue (this->m_context, registration.average);
     }
     this->m_audioBuffers.clear ();
-
-    for (const auto& module : this->m_scriptModules | std::views::values) {
-	JS_FreeValue (this->m_context, module.module);
-    }
 
     JS_FreeValue (this->m_context, this->m_globalThis);
 
@@ -654,6 +671,101 @@ void ScriptEngine::updateAudioBuffers () {
     }
 }
 
+ScriptLayerHandle ScriptEngine::createObjectScript (
+    const std::string& source, std::map<std::string, UserSettingUniquePtr>& properties, ScriptableObject& object
+) {
+    if (!this->m_context) {
+	return kInvalidLayerHandle;
+    }
+
+    this->ensureLayerRegistry ();
+
+    JSContext* ctx = this->m_context;
+    JSValue globalObj = JS_GetGlobalObject (ctx);
+
+    JSValue seedProps = JS_NewObject (ctx);
+    for (auto& [name, setting] : properties) {
+	if (setting == nullptr || setting->value == nullptr) {
+	    continue;
+	}
+	JS_SetPropertyStr (ctx, seedProps, name.c_str (), this->dynamicToJs (*setting->value));
+    }
+    JS_SetPropertyStr (ctx, globalObj, "__objectSeedProps", seedProps);
+    JS_SetPropertyStr (ctx, globalObj, "__objectSeedLayer", this->m_adapters.object->instantiate (object));
+
+    const ScriptLayerHandle id = this->m_nextLayerId++;
+
+    // Same stripping logic as evaluate(): WE scripts come as ES6 modules but
+    // QuickJS is easier to drive as plain script evaluation.
+    std::string body = source;
+    size_t pos;
+    while ((pos = body.find ("'use strict';")) != std::string::npos) {
+	body.erase (pos, 13);
+    }
+    while ((pos = body.find ("\"use strict\";")) != std::string::npos) {
+	body.erase (pos, 13);
+    }
+    while ((pos = body.find ("export ")) != std::string::npos) {
+	body.erase (pos, 7);
+    }
+
+    std::ostringstream wrapper;
+    wrapper
+	<< "(function() {\n"
+	<< "  var __id = " << id << ";\n"
+	<< "  var __scriptProps = Object.assign({}, globalThis.__objectSeedProps || {});\n"
+	<< "  var __sceneCtx = globalThis.__sceneCtx;\n"
+	<< "  var thisLayer = globalThis.__objectSeedLayer;\n"
+	<< "  var thisScene = globalThis.thisScene;\n"
+	<< "  var engine = Object.create(globalThis.engine || null, {\n"
+	<< "    frametime: { get: function() { var c = globalThis.__sceneCtx; return c ? c.dt : 0; }, enumerable: true },\n"
+	<< "    time:      { get: function() { var c = globalThis.__sceneCtx; return c ? c.time : 0; }, enumerable: true },\n"
+	<< "  });\n"
+	<< "  function createScriptProperties() {\n"
+	<< "    var builder = {\n"
+	<< "      addSlider:   function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = o.value; return builder; },\n"
+	<< "      addCheckbox: function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = o.value; return builder; },\n"
+	<< "      addCombo:    function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = o.value; return builder; },\n"
+	<< "      addColor:    function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = o.value; return builder; },\n"
+	<< "      addText:     function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = o.value; return builder; },\n"
+	<< "      finish:      function(){ return __scriptProps; }\n"
+	<< "    };\n"
+	<< "    return builder;\n"
+	<< "  }\n"
+	<< body
+	<< "\n"
+	<< "  globalThis.__textLayers[__id] = {\n"
+	<< "    thisLayer: thisLayer,\n"
+	<< "    thisScene: thisScene,\n"
+	<< "    _init:    (typeof init    === 'function') ? function(){ init(); } : null,\n"
+	<< "    _destroy: (typeof destroy === 'function') ? function(){ destroy(); } : null,\n"
+	<< "    _tick:    (typeof update  === 'function') ? function(){ update(); } : null,\n"
+	<< "    mediaPropertiesChanged: (typeof mediaPropertiesChanged === 'function') ? mediaPropertiesChanged : null,\n"
+	<< "    mediaPlaybackChanged:   (typeof mediaPlaybackChanged   === 'function') ? mediaPlaybackChanged   : null,\n"
+	<< "    mediaTimelineChanged:   (typeof mediaTimelineChanged   === 'function') ? mediaTimelineChanged   : null,\n"
+	<< "    mediaThumbnailChanged:  (typeof mediaThumbnailChanged  === 'function') ? mediaThumbnailChanged  : null,\n"
+	<< "    _scriptProperties: (typeof scriptProperties !== 'undefined') ? scriptProperties : __scriptProps\n"
+	<< "  };\n"
+	<< "})();\n";
+
+    const std::string evalScript = wrapper.str ();
+    JSValue result = JS_Eval (ctx, evalScript.c_str (), evalScript.size (), "<object-script>", JS_EVAL_TYPE_GLOBAL);
+
+    JS_SetPropertyStr (ctx, globalObj, "__objectSeedProps", JS_UNDEFINED);
+    JS_SetPropertyStr (ctx, globalObj, "__objectSeedLayer", JS_UNDEFINED);
+    JS_FreeValue (ctx, globalObj);
+
+    if (JS_IsException (result)) {
+	logJSException (ctx, "createObjectScript");
+	JS_FreeValue (ctx, result);
+	return kInvalidLayerHandle;
+    }
+    JS_FreeValue (ctx, result);
+
+    this->m_layerInitialized[id] = false;
+    return id;
+}
+
 void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentValue, ScriptableObject& object) {
     const auto source = currentValue.getScriptSource ();
 
@@ -661,46 +773,22 @@ void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentVal
 	return;
     }
 
-    auto it = this->m_scriptModules.find (key);
-
-    if (it != this->m_scriptModules.end ()) {
+    if (this->m_scriptModules.contains (key)) {
 	return;
     }
 
-    // load the script and store it
-    JSValue module = JS_Eval (this->m_context, source->c_str (), source->size (), key.c_str (), JS_EVAL_TYPE_MODULE);
+    const ScriptLayerHandle handle = this->createObjectScript (*source, currentValue.getProperties (), object);
+    if (handle == kInvalidLayerHandle) {
+	return;
+    }
 
-    auto inserted = this->m_scriptModules.emplace (
+    this->m_scriptModules.emplace (
 	key,
 	LoadedModule {
 	    .value = currentValue,
-	    .module = module,
+	    .handle = handle,
 	}
     );
-
-    if (!inserted.second) {
-	return;
-    }
-
-    JS_SetPropertyStr (this->m_context, this->m_globalThis, "thisLayer", this->m_adapters.object->instantiate (object));
-
-    // script properties do not need update as they're connected directly to the source data
-    this->m_runningModule = &inserted.first->second;
-
-    // check if there's an update method and run it
-    JSValue args[] = { this->dynamicToJs (currentValue) };
-    JSValue result = this->call (module, 1, args, "update");
-
-    ScopeGuard guard2 ([this, args, result] () {
-	JS_FreeValue (this->m_context, result);
-	JS_FreeValue (this->m_context, args[0]);
-    });
-
-    if (JS_IsException (result) || JS_IsUndefined (result)) {
-	return;
-    }
-
-    jsToDynamicValue (this->m_context, result, currentValue);
 }
 
 void ScriptEngine::tick () {
@@ -710,24 +798,12 @@ void ScriptEngine::tick () {
     // run intervals
     this->m_engineObject->tick ();
 
-    // run any pending notifications
+    const float deltaTime = g_Time - g_TimeLast;
+    const float fps = deltaTime > 0.0f ? 1.0f / deltaTime : 60.0f;
 
-    // run all update methods
-    for (auto& module : this->m_scriptModules | std::views::values) {
-	this->m_runningModule = &module;
-
-	JSValue args[] = { this->dynamicToJs (module.value) };
-	JSValue result = this->call (module.module, 1, args, "update");
-	ScopeGuard guard ([result, args, this] () {
-	    JS_FreeValue (this->m_context, result);
-	    JS_FreeValue (this->m_context, args[0]);
-	});
-
-	if (JS_IsException (result) || JS_IsUndefined (result)) {
-	    continue;
-	}
-
-	jsToDynamicValue (this->m_context, result, module.value);
+    // run all SceneScript update methods
+    for (const auto& module : this->m_scriptModules | std::views::values) {
+	this->tickLayer (module.handle, g_Time, deltaTime, fps);
     }
 }
 
@@ -774,18 +850,41 @@ void ScriptEngine::notifyMediaUpdate (const Media::MediaSource::MediaInfo& media
     JSValue mediaTimelineArgs[] = { mediaTimelineEvent };
     JSValue mediaThumbnailArgs[] = { mediaThumbnailEvent };
 
-    for (auto& module : this->m_scriptModules | std::views::values) {
-	// call all methods
-	JSValue result1 = this->call (module.module, 1, propertiesArgs, "mediaPropertiesChanged");
-	JSValue result2 = this->call (module.module, 1, playbackArgs, "mediaPlaybackChanged");
-	JSValue result3 = this->call (module.module, 1, mediaTimelineArgs, "mediaTimelineChanged");
-	JSValue result4 = this->call (module.module, 1, mediaThumbnailArgs, "mediaThumbnailChanged");
+    JSValue layers = JS_GetPropertyStr (ctx, this->m_globalThis, "__textLayers");
 
-	JS_FreeValue (ctx, result1);
-	JS_FreeValue (ctx, result2);
-	JS_FreeValue (ctx, result3);
-	JS_FreeValue (ctx, result4);
+    for (const auto& module : this->m_scriptModules | std::views::values) {
+	JSValue layerObj = JS_GetPropertyUint32 (ctx, layers, static_cast<uint32_t> (module.handle));
+	if (JS_IsUndefined (layerObj) || JS_IsNull (layerObj)) {
+	    JS_FreeValue (ctx, layerObj);
+	    continue;
+	}
+
+	const struct {
+	    const char* name;
+	    JSValue* args;
+	} hooks[] = {
+	    { "mediaPropertiesChanged", propertiesArgs },
+	    { "mediaPlaybackChanged", playbackArgs },
+	    { "mediaTimelineChanged", mediaTimelineArgs },
+	    { "mediaThumbnailChanged", mediaThumbnailArgs },
+	};
+
+	for (const auto& hook : hooks) {
+	    JSValue fn = JS_GetPropertyStr (ctx, layerObj, hook.name);
+	    if (JS_IsFunction (ctx, fn)) {
+		JSValue result = JS_Call (ctx, fn, layerObj, 1, hook.args);
+		if (JS_IsException (result)) {
+		    logJSException (ctx, hook.name);
+		}
+		JS_FreeValue (ctx, result);
+	    }
+	    JS_FreeValue (ctx, fn);
+	}
+
+	JS_FreeValue (ctx, layerObj);
     }
+
+    JS_FreeValue (ctx, layers);
 
     // free all created objects as we don't keep a ref to them anymore
     JS_FreeValue (ctx, propertiesEvent);

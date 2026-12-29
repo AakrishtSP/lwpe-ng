@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "WallpaperEngine/Data/Utils/ScopeGuard.h"
+#include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Scripting/ScriptEngine.h"
 #include "WallpaperEngine/Scripting/ScriptableObject.h"
 
@@ -64,11 +65,37 @@ int scriptableobject_property_set (
 	return -1;
     }
 
+    ScopeGuard guard ([=] { JS_FreeCString (ctx, name); });
+
+    try {
+	auto& property = container->object.getProperty (name);
+	container->adapter.getEngine ().updateDynamicValue (property, val);
+    } catch (const std::exception& e) {
+	sLog.error ("ScriptableObject property set '", name, "': ", e.what ());
+    }
+
     return 0;
 }
 
+namespace WallpaperEngine::Scripting::Adapters {
+ScriptableObject* scriptableObjectFromValue (JSContext* ctx, JSValueConst value) {
+    JSClassID classId = 0;
+    auto* container = static_cast<OpaqueScriptableObjectAdapter*> (JS_GetAnyOpaque (value, &classId));
+
+    if (container == nullptr || container->magic != SCRIPTABLE_OPAQUE_MAGIC) {
+	return nullptr;
+    }
+
+    return &container->object;
+}
+} // namespace WallpaperEngine::Scripting::Adapters
+
 ScriptableObjectAdapter::ScriptableObjectAdapter (ScriptEngine& engine, std::string name) :
     ObjectAdapter (engine), m_exoticMethods (), m_name (std::move (name)) {
+    this->m_exoticMethods = {
+	.get_property = scriptableobject_property_get,
+	.set_property = scriptableobject_property_set,
+    };
     this->registerType (
 	{
 	    .class_name = m_name.c_str (),

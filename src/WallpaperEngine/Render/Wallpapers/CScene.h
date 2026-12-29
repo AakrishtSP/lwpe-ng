@@ -10,6 +10,10 @@ class Camera;
 class CObject;
 }
 
+namespace WallpaperEngine::Scripting {
+class ScriptableObject;
+}
+
 namespace WallpaperEngine::Render::Wallpapers {
 using namespace WallpaperEngine::Data::Model;
 
@@ -49,6 +53,21 @@ public:
 
     void setPause (bool newState) override;
 
+    /**
+     * @return Index of the object in the render order, or -1 when it is not part of the scene
+     */
+    [[nodiscard]] int getObjectRenderIndex (const CObject* object) const;
+    /**
+     * Moves an object (usually a SceneScript-created layer) to the given render order index
+     */
+    void sortObjectRenderOrder (CObject* object, int index);
+    /**
+     * Creates a new layer from a model file for thisScene.createLayer() in SceneScript
+     *
+     * @return The created object or nullptr if the model could not be created
+     */
+    Scripting::ScriptableObject* createScriptedLayer (const std::string& modelPath);
+
 protected:
     void renderFrame (const glm::ivec4& viewport) override;
     void updateMouse (const glm::ivec4& viewport);
@@ -66,6 +85,8 @@ private:
     CObject* m_bloomObject = nullptr;
     std::map<int, CObject*> m_objects = {};
     std::vector<CObject*> m_objectsByRenderOrder = {};
+    std::vector<ObjectUniquePtr> m_scriptedObjects = {};
+    int m_nextScriptedObjectId = 1000000;
     std::vector<DynamicValue*> m_scriptedValues = {};
     glm::vec2 m_mousePosition = {};
     glm::vec2 m_mousePositionLast = {};
