@@ -984,6 +984,8 @@ void WallpaperApplication::render () {
 	if (this->m_pausedByRequest) {
 	    sLog.out ("Resumed by SIGUSR2");
 	    this->m_pausedByRequest = false;
+	} else {
+	    sLog.out ("Resumed: no window covers the screen");
 	}
 
 	// account for paused duration in playlist timers
@@ -1058,6 +1060,8 @@ void WallpaperApplication::render () {
 	    if (this->m_context.state.general.pauseRequested) {
 		sLog.out ("Paused by SIGUSR1");
 		this->m_pausedByRequest = true;
+	    } else {
+		sLog.out ("Paused: a window covers the screen");
 	    }
 
 	    m_renderContext->setPause (true);
@@ -1180,6 +1184,12 @@ void WallpaperApplication::update (Render::Drivers::Output::OutputViewport* view
 }
 
 bool WallpaperApplication::shouldPause () {
+    // let the one-shot screenshot finish first: paused outputs render no frames, and shells like
+    // the DMS plugin generate their static fallback with --screenshot while windows are open
+    if (this->m_context.settings.screenshot.take && !this->m_screenShotTaken) {
+	return false;
+    }
+
     // the request is checked first, so the fullscreen detector isn't queried while it's set
     if (this->m_context.state.general.pauseRequested) {
 	return true;
