@@ -1,19 +1,222 @@
 #include "PulseAudioPlaybackRecorder.h"
 #include "WallpaperEngine/Logging/Log.h"
+
+#include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <glm/common.hpp>
-
-float movetowards (float current, float target, float maxDelta) {
-    if (abs (target - current) <= maxDelta) {
-	return target;
-    }
-
-    return current + glm::sign (target - current) * maxDelta;
-}
 
 namespace WallpaperEngine::Audio::Drivers::Recorders {
-void pa_stream_notify_cb (pa_stream* stream, void* /*userdata*/) {
+namespace {
+    // how long the server gets to accept a new connection
+    constexpr std::chrono::milliseconds CONNECT_TIMEOUT { 2000 };
+    // how long to wait before trying to reach the server again
+    constexpr std::chrono::seconds RECONNECT_INTERVAL { 5 };
+    // upper bound of server events handled at the start of each frame
+    constexpr int MAX_EVENTS_PER_FRAME = 128;
+    // smoothing time constant (matches the ~0.3/frame movement the old code had at 60 fps)
+    constexpr float SMOOTHING_TAU_SECONDS = 0.045f;
+    // 10 ms capture fragments and 750 ms worth of server-side buffer
+    constexpr size_t FRAGMENT_MS = 10;
+    constexpr size_t MAX_BUFFER_MS = 750;
+
+    template <size_t Bands>
+    void smoothSpectrum (
+	float (&current)[2][Bands], const float (&destination)[2][Bands], const float alpha
+    ) {
+	for (int channel = 0; channel < 2; ++channel) {
+	    for (size_t band = 0; band < Bands; ++band) {
+		current[channel][band]
+		    += (destination[channel][band] - current[channel][band]) * alpha;
+	    }
+	}
+    }
+} // namespace
+
+PulseAudioPlaybackRecorder::PulseAudioPlaybackRecorder () {
+    this->m_lastUpdate = std::chrono::steady_clock::now();
+    this->m_mainloop = pa_mainloop_new ();
+    this->m_mainloopApi = pa_mainloop_get_api (this->m_mainloop);
+    this->connect ();
+}
+
+PulseAudioPlaybackRecorder::~PulseAudioPlaybackRecorder () {
+    this->disconnect ();
+
+    if (this->m_mainloop != nullptr) {
+	pa_mainloop_free (this->m_mainloop);
+    }
+}
+
+bool PulseAudioPlaybackRecorder::isConnected () const {
+    return this->m_context != nullptr && pa_context_get_state (this->m_context) == PA_CONTEXT_READY;
+}
+
+void PulseAudioPlaybackRecorder::connect () {
+    const auto now = std::chrono::steady_clock::now ();
+
+    this->m_connectStarted = now;
+    this->m_nextConnectAttempt = now + RECONNECT_INTERVAL;
+    this->m_context = pa_context_new (this->m_mainloopApi, "wallpaperengine-audioprocessing");
+
+    if (this->m_context == nullptr) {
+	this->connectionFailed ();
+	return;
+    }
+
+    pa_context_set_state_callback (this->m_context, &PulseAudioPlaybackRecorder::contextStateCallback, this);
+    pa_context_set_subscribe_callback (this->m_context, &PulseAudioPlaybackRecorder::contextSubscribeCallback, this);
+
+    if (pa_context_connect (this->m_context, nullptr, PA_CONTEXT_NOFLAGS, nullptr) < 0) {
+	this->connectionFailed ();
+    }
+}
+
+void PulseAudioPlaybackRecorder::disconnect () {
+    if (this->m_captureStream != nullptr) {
+	pa_stream_disconnect (this->m_captureStream);
+	pa_stream_unref (this->m_captureStream);
+	this->m_captureStream = nullptr;
+    }
+    this->m_monitorName.clear ();
+
+    if (this->m_context != nullptr) {
+	pa_context_disconnect (this->m_context);
+	pa_context_unref (this->m_context);
+	this->m_context = nullptr;
+    }
+}
+
+void PulseAudioPlaybackRecorder::connectionFailed () {
+    if (!this->m_unreachable) {
+	sLog.error ("Cannot reach the PulseAudio server, audio processing is disabled until it's back");
+    }
+
+    this->m_unreachable = true;
+    this->disconnect ();
+    this->clearSpectrum ();
+}
+
+void PulseAudioPlaybackRecorder::clearSpectrum () {
+    std::memset (this->m_destination16, 0, sizeof (this->m_destination16));
+    std::memset (this->m_destination32, 0, sizeof (this->m_destination32));
+    std::memset (this->m_destination64, 0, sizeof (this->m_destination64));
+    this->m_capture.pendingFrames = 0;
+    this->m_capture.partialFrameBytes = 0;
+    this->m_capture.fullFrameReady = false;
+}
+
+void PulseAudioPlaybackRecorder::contextStateCallback (pa_context* context, void* userdata) {
+    auto* recorder = static_cast<PulseAudioPlaybackRecorder*> (userdata);
+
+    switch (pa_context_get_state (context)) {
+	case PA_CONTEXT_READY:
+	    {
+		pa_operation* subscribe = pa_context_subscribe (
+		    context,
+		    static_cast<pa_subscription_mask_t> (PA_SUBSCRIPTION_MASK_SINK | PA_SUBSCRIPTION_MASK_SOURCE),
+		    nullptr, nullptr
+		);
+		if (subscribe) {
+		    pa_operation_unref (subscribe);
+		}
+
+		pa_operation* info
+		    = pa_context_get_server_info (context, &PulseAudioPlaybackRecorder::serverInfoCallback, userdata);
+		if (info) {
+		    pa_operation_unref (info);
+		}
+		break;
+	    }
+	case PA_CONTEXT_FAILED:
+	case PA_CONTEXT_TERMINATED:
+	    recorder->m_contextFailed = true;
+	    break;
+	default:
+	    break;
+    }
+}
+
+void PulseAudioPlaybackRecorder::contextSubscribeCallback (
+    pa_context* context, pa_subscription_event_type_t, uint32_t, void* userdata
+) {
+    // sink changes mean re-take the capture stream
+    pa_operation* info
+	= pa_context_get_server_info (context, &PulseAudioPlaybackRecorder::serverInfoCallback, userdata);
+    if (info) {
+	pa_operation_unref (info);
+    }
+}
+
+void PulseAudioPlaybackRecorder::serverInfoCallback (
+    pa_context* context, const pa_server_info* info, void* userdata
+) {
+    if (info == nullptr || info->default_sink_name == nullptr) {
+	return;
+    }
+
+    auto* recorder = static_cast<PulseAudioPlaybackRecorder*> (userdata);
+    const std::string monitorName = std::string (info->default_sink_name) + ".monitor";
+
+    // Every sink/source event lands here; keep a healthy stream that already records the
+    // default sink's monitor instead of opening another one.
+    if (recorder->m_captureStream != nullptr) {
+	const pa_stream_state_t state = pa_stream_get_state (recorder->m_captureStream);
+	const char* device
+	    = state == PA_STREAM_READY ? pa_stream_get_device_name (recorder->m_captureStream) : nullptr;
+	const bool current = state == PA_STREAM_READY
+	    ? (device != nullptr && monitorName == device)
+	    : (state == PA_STREAM_CREATING && recorder->m_monitorName == monitorName);
+	if (current) {
+	    return;
+	}
+
+	// unref alone leaves a connected stream recording on the server: disconnect first.
+	pa_stream_disconnect (recorder->m_captureStream);
+	pa_stream_unref (recorder->m_captureStream);
+	recorder->m_captureStream = nullptr;
+	recorder->m_capture.pendingFrames = 0;
+	recorder->m_capture.partialFrameBytes = 0;
+	recorder->m_capture.fullFrameReady = false;
+    }
+
+    pa_sample_spec spec {};
+    spec.format = PA_SAMPLE_FLOAT32LE;
+    spec.rate = AUDIO_SPECTRUM_SAMPLE_RATE;
+    spec.channels = AUDIO_SPECTRUM_CHANNELS;
+
+    recorder->m_captureStream = pa_stream_new (context, "output monitor", &spec, nullptr);
+    if (recorder->m_captureStream == nullptr) {
+	sLog.error ("Failed to create input stream for recording");
+	return;
+    }
+    recorder->m_monitorName = monitorName;
+
+    pa_stream_set_state_callback (
+	recorder->m_captureStream, &PulseAudioPlaybackRecorder::streamStateCallback, userdata
+    );
+    pa_stream_set_read_callback (
+	recorder->m_captureStream, &PulseAudioPlaybackRecorder::streamReadCallback, userdata
+    );
+
+    pa_buffer_attr attr {};
+    const size_t bytesPerSec = pa_bytes_per_second (&spec);
+    const uint32_t fragsize = static_cast<uint32_t> (bytesPerSec * FRAGMENT_MS / 1000);
+    // PulseAudio expects -1 for attributes it should choose itself
+    attr.maxlength = fragsize + static_cast<uint32_t> (bytesPerSec * MAX_BUFFER_MS / 1000);
+    attr.tlength = static_cast<uint32_t> (-1);
+    attr.prebuf = static_cast<uint32_t> (-1);
+    attr.minreq = static_cast<uint32_t> (-1);
+    attr.fragsize = fragsize;
+
+    if (pa_stream_connect_record (
+	    recorder->m_captureStream, monitorName.c_str (), &attr, PA_STREAM_ADJUST_LATENCY
+	)
+	!= 0) {
+	sLog.error ("Failed to connect to input for recording");
+    }
+}
+
+void PulseAudioPlaybackRecorder::streamStateCallback (pa_stream* stream, void* userdata) {
     switch (pa_stream_get_state (stream)) {
 	case PA_STREAM_FAILED:
 	    sLog.error ("Cannot open stream for capture. Audio processing is disabled");
@@ -26,67 +229,57 @@ void pa_stream_notify_cb (pa_stream* stream, void* /*userdata*/) {
     }
 }
 
-void pa_stream_read_cb (pa_stream* stream, const size_t /*nbytes*/, void* userdata) {
-    auto* recorder = static_cast<PulseAudioPlaybackRecorder::PulseAudioData*> (userdata);
+void PulseAudioPlaybackRecorder::streamReadCallback (pa_stream* stream, size_t, void* userdata) {
+    auto* recorder = static_cast<PulseAudioPlaybackRecorder*> (userdata);
 
     // Careful when to pa_stream_peek() and pa_stream_drop()!
     // c.f. https://www.freedesktop.org/software/pulseaudio/doxygen/stream_8h.html#ac2838c449cde56e169224d7fe3d00824
-    const uint8_t* data = nullptr;
-    size_t currentSize;
-    if (pa_stream_peek (stream, reinterpret_cast<const void**> (&data), &currentSize) != 0) {
+    const void* data = nullptr;
+    size_t currentSize = 0;
+
+    if (pa_stream_peek (stream, &data, &currentSize) != 0) {
 	sLog.error ("Failed to peek at stream data...");
 	return;
     }
 
     if (data == nullptr && currentSize == 0) {
-	// No data in the buffer, ignore.
 	return;
     }
 
-    if (data == nullptr && currentSize > 0) {
-	// Hole in the buffer. We must drop it.
+    if (data == nullptr) {
+	// Hole in the buffer; dropping it also discards any partial frame being assembled
+	recorder->m_capture.partialFrameBytes = 0;
 	if (pa_stream_drop (stream) != 0) {
 	    sLog.error ("Failed to drop a hole while capturing!");
-	    return;
 	}
-    } else if (currentSize > 0 && data) {
-	const size_t dataToCopy = std::min (currentSize, WAVE_BUFFER_SIZE - recorder->currentWritePointer);
+	return;
+    }
 
-	// depending on the amount of data available, we might want to read one or multiple frames
-	const size_t end = recorder->currentWritePointer + dataToCopy;
+    const auto* bytes = static_cast<const uint8_t*> (data);
+    constexpr size_t FrameBytes = AUDIO_SPECTRUM_CHANNELS * sizeof (float);
+    size_t offset = 0;
 
-	// this packet will fill the buffer, perform some extra checks for extra full buffers and get the latest one
-	if (end == WAVE_BUFFER_SIZE) {
-	    if (const size_t numberOfFullBuffers = (currentSize - dataToCopy) / WAVE_BUFFER_SIZE;
-		numberOfFullBuffers > 0) {
-		// calculate the start of the last block (we need the end of the previous block, hence the - 1)
-		const size_t startOfLastBuffer = std::max (
-		    dataToCopy + (numberOfFullBuffers - 1) * WAVE_BUFFER_SIZE, currentSize - WAVE_BUFFER_SIZE
-		);
-		// copy directly into the final buffer
-		memcpy (recorder->audioBuffer, &data[startOfLastBuffer], WAVE_BUFFER_SIZE * sizeof (uint8_t));
-		// copy whatever is left to the read/write buffer
-		recorder->currentWritePointer = currentSize - startOfLastBuffer - WAVE_BUFFER_SIZE;
-		memcpy (
-		    recorder->audioBufferTmp, &data[startOfLastBuffer + WAVE_BUFFER_SIZE],
-		    recorder->currentWritePointer * sizeof (uint8_t)
-		);
-	    } else {
-		// okay, no full extra packets available, copy the rest of the data and flip the buffers
-		memcpy (&recorder->audioBufferTmp[recorder->currentWritePointer], data, dataToCopy * sizeof (uint8_t));
-		uint8_t* tmp = recorder->audioBuffer;
-		recorder->audioBuffer = recorder->audioBufferTmp;
-		recorder->audioBufferTmp = tmp;
-		// reset write pointer
-		recorder->currentWritePointer = 0;
-	    }
+    while (offset < currentSize) {
+	const size_t missing = FrameBytes - recorder->m_capture.partialFrameBytes;
+	const size_t take = std::min (missing, currentSize - offset);
 
-	    // signal a new frame is ready
-	    recorder->fullFrameReady = true;
-	} else {
-	    // copy over available data to the tmp buffer and everything should be set
-	    memcpy (&recorder->audioBufferTmp[recorder->currentWritePointer], data, dataToCopy * sizeof (uint8_t));
-	    recorder->currentWritePointer += dataToCopy;
+	std::memcpy (
+	    recorder->m_capture.partialFrame.data () + recorder->m_capture.partialFrameBytes,
+	    bytes + offset, take
+	);
+	recorder->m_capture.partialFrameBytes += take;
+	offset += take;
+
+	if (recorder->m_capture.partialFrameBytes == FrameBytes) {
+	    float left = 0.0f;
+	    float right = 0.0f;
+
+	    std::memcpy (&left, recorder->m_capture.partialFrame.data (), sizeof (float));
+	    std::memcpy (
+		&right, recorder->m_capture.partialFrame.data () + sizeof (float), sizeof (float)
+	    );
+	    recorder->pushFrame (left, right);
+	    recorder->m_capture.partialFrameBytes = 0;
 	}
     }
 
@@ -95,192 +288,65 @@ void pa_stream_read_cb (pa_stream* stream, const size_t /*nbytes*/, void* userda
     }
 }
 
-void pa_server_info_cb (pa_context* ctx, const pa_server_info* info, void* userdata) {
-    if (info == nullptr) {
-	return;
+void PulseAudioPlaybackRecorder::pushFrame (const float left, const float right) {
+    this->m_capture.pendingLeft[this->m_capture.pendingFrames] = left;
+    this->m_capture.pendingRight[this->m_capture.pendingFrames] = right;
+    this->m_capture.pendingFrames++;
+
+    if (this->m_capture.pendingFrames == AUDIO_SPECTRUM_FRAME_SIZE) {
+	// keep only the newest full window, like the previous skip-to-newest buffering did
+	this->m_capture.readyLeft = this->m_capture.pendingLeft;
+	this->m_capture.readyRight = this->m_capture.pendingRight;
+	this->m_capture.pendingFrames = 0;
+	this->m_capture.fullFrameReady = true;
     }
-
-    auto* recorder = static_cast<PulseAudioPlaybackRecorder::PulseAudioData*> (userdata);
-
-    pa_sample_spec spec;
-    spec.format = PA_SAMPLE_U8;
-    spec.rate = 44100;
-    spec.channels = 1;
-
-    std::string monitor_name (info->default_sink_name);
-    monitor_name += ".monitor";
-
-    // Every sink/source event lands here; keep a healthy stream that already
-    // records the default sink's monitor instead of opening another one.
-    if (recorder->captureStream) {
-	const pa_stream_state_t state = pa_stream_get_state (recorder->captureStream);
-	// A ready stream can be moved to another source: check where it records now.
-	// One still connecting is checked against the source it was asked for.
-	const char* device = state == PA_STREAM_READY ? pa_stream_get_device_name (recorder->captureStream) : nullptr;
-	const bool current = state == PA_STREAM_READY
-	    ? (device != nullptr && monitor_name == device)
-	    : (state == PA_STREAM_CREATING && recorder->monitorName == monitor_name);
-	if (current) {
-	    return;
-	}
-    }
-
-    // unref alone leaves a connected stream recording on the server: disconnect first.
-    if (recorder->captureStream) {
-	pa_stream_disconnect (recorder->captureStream);
-	pa_stream_unref (recorder->captureStream);
-	recorder->captureStream = nullptr;
-    }
-    recorder->monitorName = monitor_name;
-
-    recorder->captureStream = pa_stream_new (ctx, "output monitor", &spec, nullptr);
-
-    pa_stream_set_state_callback (recorder->captureStream, &pa_stream_notify_cb, userdata);
-    pa_stream_set_read_callback (recorder->captureStream, &pa_stream_read_cb, userdata);
-
-    // setup latency
-    pa_buffer_attr attr {};
-
-    // 10 = latency msecs, 750 = max msecs to store
-    size_t bytesPerSec = pa_bytes_per_second (&spec);
-    attr.fragsize = bytesPerSec * 10 / 100;
-    attr.maxlength = attr.fragsize + bytesPerSec * 750 / 100;
-
-    if (pa_stream_connect_record (recorder->captureStream, monitor_name.c_str (), &attr, PA_STREAM_ADJUST_LATENCY)
-	!= 0) {
-	sLog.error ("Failed to connect to input for recording");
-    }
-}
-
-void pa_context_subscribe_cb (pa_context* ctx, pa_subscription_event_type_t t, uint32_t idx, void* userdata) {
-    // sink changes mean re-take the stream
-    pa_operation* o = pa_context_get_server_info (ctx, &pa_server_info_cb, userdata);
-    if (o) {
-	pa_operation_unref (o);
-    }
-}
-
-void pa_context_notify_cb (pa_context* ctx, void* userdata) {
-    switch (pa_context_get_state (ctx)) {
-	case PA_CONTEXT_READY:
-	    {
-		// set callback
-		pa_context_set_subscribe_callback (ctx, pa_context_subscribe_cb, userdata);
-		// set events mask and enable event callback.
-		pa_operation* o = pa_context_subscribe (
-		    ctx, static_cast<pa_subscription_mask_t> (PA_SUBSCRIPTION_MASK_SINK | PA_SUBSCRIPTION_MASK_SOURCE),
-		    nullptr, nullptr
-		);
-
-		if (o) {
-		    pa_operation_unref (o);
-		}
-
-		// context being ready means to fetch the sink too
-		pa_operation* o2 = pa_context_get_server_info (ctx, &pa_server_info_cb, userdata);
-
-		if (o2) {
-		    pa_operation_unref (o2);
-		}
-
-		break;
-	    }
-	case PA_CONTEXT_FAILED:
-	    sLog.error ("PulseAudio context initialization failed. Audio processing is disabled");
-	    break;
-	default:
-	    break;
-    }
-}
-
-PulseAudioPlaybackRecorder::PulseAudioPlaybackRecorder () :
-    m_captureData (
-	{ .kisscfg = kiss_fftr_alloc (WAVE_BUFFER_SIZE, 0, nullptr, nullptr),
-	  .audioBuffer = new uint8_t[WAVE_BUFFER_SIZE],
-	  .audioBufferTmp = new uint8_t[WAVE_BUFFER_SIZE] }
-    ) {
-    this->m_mainloop = pa_mainloop_new ();
-    this->m_mainloopApi = pa_mainloop_get_api (this->m_mainloop);
-    this->m_context = pa_context_new (this->m_mainloopApi, "wallpaperengine-audioprocessing");
-
-    pa_context_set_state_callback (this->m_context, &pa_context_notify_cb, &this->m_captureData);
-
-    if (pa_context_connect (this->m_context, nullptr, PA_CONTEXT_NOFLAGS, nullptr) < 0) {
-	sLog.error ("PulseAudio connection failed! Audio processing is disabled");
-	return;
-    }
-
-    // wait until the context is ready
-    while (pa_context_get_state (this->m_context) != PA_CONTEXT_READY) {
-	pa_mainloop_iterate (this->m_mainloop, 1, nullptr);
-    }
-}
-
-PulseAudioPlaybackRecorder::~PulseAudioPlaybackRecorder () {
-    if (m_captureData.captureStream) {
-	pa_stream_disconnect (m_captureData.captureStream);
-	pa_stream_unref (m_captureData.captureStream);
-    }
-
-    delete[] this->m_captureData.audioBufferTmp;
-    delete[] this->m_captureData.audioBuffer;
-    free (this->m_captureData.kisscfg);
-
-    pa_context_disconnect (this->m_context);
-    pa_context_unref (this->m_context);
-    pa_mainloop_free (this->m_mainloop);
 }
 
 void PulseAudioPlaybackRecorder::update () {
-    pa_mainloop_iterate (this->m_mainloop, 0, nullptr);
+    const auto now = std::chrono::steady_clock::now ();
 
-    // interpolate current values to the destination
-    for (int i = 0; i < 64; i++) {
-	this->audio64[i] = movetowards (this->audio64[i], this->m_FFTdestination64[i], 0.3f);
-	if (i >= 32) {
-	    continue;
+    // Drain every pending server event. A single iterate consumes roughly one packet per
+    // rendered frame; with 10 ms fragments more arrive than that, and a backlog would grow
+    // the reactivity latency until the server-side buffer saturates.
+    for (int event = 0; event < MAX_EVENTS_PER_FRAME; ++event) {
+	if (pa_mainloop_iterate (this->m_mainloop, 0, nullptr) <= 0) {
+	    break;
 	}
-	this->audio32[i] = movetowards (this->audio32[i], this->m_FFTdestination32[i], 0.3f);
-	if (i >= 16) {
-	    continue;
+    }
+
+    if (this->m_contextFailed) {
+	this->m_contextFailed = false;
+	this->connectionFailed ();
+    }
+
+    if (this->m_context == nullptr) {
+	if (now >= this->m_nextConnectAttempt) {
+	    this->connect ();
 	}
-	this->audio16[i] = movetowards (this->audio16[i], this->m_FFTdestination16[i], 0.3f);
+    } else if (!this->isConnected () && now - this->m_connectStarted >= CONNECT_TIMEOUT) {
+	this->connectionFailed ();
     }
 
-    if (!this->m_captureData.fullFrameReady) {
-	return;
+    if (this->isConnected () && this->m_unreachable) {
+	sLog.out ("Reconnected to the PulseAudio server, audio processing resumed");
+	this->m_unreachable = false;
     }
 
-    this->m_captureData.fullFrameReady = false;
-
-    // convert audio data to deltas so the fft library can properly handle it
-    for (int i = 0; i < WAVE_BUFFER_SIZE; i++) {
-	this->m_audioFFTbuffer[i] = (this->m_captureData.audioBuffer[i] - 128) / 128.0f;
+    if (this->m_capture.fullFrameReady) {
+	this->m_capture.fullFrameReady = false;
+	this->m_analyser.analyse (
+	    this->m_capture.readyLeft.data (), this->m_capture.readyRight.data (), this->m_destination16,
+	    this->m_destination32, this->m_destination64
+	);
     }
 
-    // perform full fft pass
-    kiss_fftr (this->m_captureData.kisscfg, this->m_audioFFTbuffer, this->m_FFTinfo);
+    const float elapsed
+	= std::clamp (std::chrono::duration<float> (now - this->m_lastUpdate).count (), 0.0f, 0.25f);
+    this->m_lastUpdate = now;
+    const float alpha = 1.0f - std::exp (-elapsed / SMOOTHING_TAU_SECONDS);
 
-    // now reduce to the different bands
-    // use just one for loop to produce all 3
-    for (int band = 0; band < 64; band++) {
-	int index = band * 2;
-	float f1 = this->m_FFTinfo[index].r;
-	float f2 = this->m_FFTinfo[index].i;
-	f2 = f1 * f1 + f2 * f2; // magnitude
-	f1 = 0.0f;
-
-	if (f2 > 0.0f) {
-	    f1 = 0.35f * log10 (f2);
-	}
-
-	this->m_FFTdestination64[band]
-	    = fmin (1.0f, f1 * static_cast<float> (2.0f - pow (M_E, (1.0f - band / 63.0f) * 1.0f - 0.5f)));
-	this->m_FFTdestination32[band >> 1]
-	    = fmin (1.0f, f1 * static_cast<float> (2.0f - pow (M_E, (1.0f - band / 31.0f) * 1.0f - 0.5f)));
-	this->m_FFTdestination16[band >> 2]
-	    = fmin (1.0f, f1 * static_cast<float> (2.0f - pow (M_E, (1.0f - band / 15.0f) * 1.0f - 0.5f)));
-    }
+    smoothSpectrum (this->audio16, this->m_destination16, alpha);
+    smoothSpectrum (this->audio32, this->m_destination32, alpha);
+    smoothSpectrum (this->audio64, this->m_destination64, alpha);
 }
-
 } // namespace WallpaperEngine::Audio::Drivers::Recorders

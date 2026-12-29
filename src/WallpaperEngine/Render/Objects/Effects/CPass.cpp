@@ -705,7 +705,6 @@ void CPass::setupShaders () {
 
     const auto [vertex, fragment]
 	= Shaders::GLSLContext::get ().toGlsl (this->m_shader->vertex (), this->m_shader->fragment ());
-
     // compile the shaders
     const GLuint vertexShaderID = compileShader (vertex.c_str (), GL_VERTEX_SHADER);
     const GLuint fragmentShaderID = compileShader (fragment.c_str (), GL_FRAGMENT_SHADER);
@@ -997,12 +996,12 @@ void CPass::setupUniforms () {
     const float targetHeight = static_cast<float> (sceneFBO->getRealHeight ());
     this->addUniform ("g_TexelSize", glm::vec2 (1.0f / targetWidth, 1.0f / targetHeight));
     this->addUniform ("g_TexelSizeHalf", glm::vec2 (0.5f / targetWidth, 0.5f / targetHeight));
-    this->addUniform ("g_AudioSpectrum16Left", recorder.audio16, 16);
-    this->addUniform ("g_AudioSpectrum16Right", recorder.audio16, 16);
-    this->addUniform ("g_AudioSpectrum32Left", recorder.audio32, 32);
-    this->addUniform ("g_AudioSpectrum32Right", recorder.audio32, 32);
-    this->addUniform ("g_AudioSpectrum64Left", recorder.audio64, 64);
-    this->addUniform ("g_AudioSpectrum64Right", recorder.audio64, 64);
+    this->addUniform ("g_AudioSpectrum16Left", recorder.audio16[0], 16);
+    this->addUniform ("g_AudioSpectrum16Right", recorder.audio16[1], 16);
+    this->addUniform ("g_AudioSpectrum32Left", recorder.audio32[0], 32);
+    this->addUniform ("g_AudioSpectrum32Right", recorder.audio32[1], 32);
+    this->addUniform ("g_AudioSpectrum64Left", recorder.audio64[0], 64);
+    this->addUniform ("g_AudioSpectrum64Right", recorder.audio64[1], 64);
 }
 
 void CPass::addAttribute (const std::string& name, GLint type, GLint elements, const GLuint* value) {

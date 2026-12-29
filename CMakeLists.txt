@@ -590,6 +590,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/ShaderUnit.cpp
         src/WallpaperEngine/Testing/Cases/WallpaperScaling.cpp
         src/WallpaperEngine/Testing/Cases/PulseAudioPlayingDetector.cpp
+        src/WallpaperEngine/Testing/Cases/AudioSpectrum.cpp
         src/WallpaperEngine/Testing/Cases/TextPadding.cpp
         src/WallpaperEngine/Testing/Cases/MediaSourceThrottle.cpp
         src/WallpaperEngine/Testing/Cases/MediaSourceFallback.cpp
