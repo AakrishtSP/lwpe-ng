@@ -18,10 +18,10 @@ struct WaylandFullscreenToplevel {
     bool currentActivated = false;
     bool pendingMinimized = false;
     bool currentMinimized = false;
-    /** False until the first done event applied a real state; a fresh toplevel has no current
-     * state to compare against, and reading the empty one as "relevant" makes the done/close
-     * bookkeeping unbalanced in --fullscreen-pause-any-window mode */
-    bool currentValid = false;
+    /** True when this toplevel is currently contributing to the fullscreen count. Stored as a
+     * committed decision (not recomputed from mutable appId/current state) so an app_id change
+     * that makes a previously counted window ignored still produces the matching decrement */
+    bool countedRelevant = false;
     std::string appId {};
     /** Outputs the toplevel is on, as bound on the detector's connection */
     std::set<wl_output*> outputs {};
@@ -143,25 +143,12 @@ namespace {
 	);
     }
 
-    bool isCurrentlyRelevant (const WaylandFullscreenToplevel& toplevel) {
-	// no state applied yet means the toplevel was never counted: not relevant either way
-	if (!toplevel.currentValid) {
-	    return false;
-	}
-
-	const auto& ctx = toplevel.data->detector->getApplicationContext ();
-	return isRelevant (
-	    ctx, toplevel.current, toplevel.currentActivated, toplevel.currentMinimized, toplevel.appId
-	);
-    }
-
     void toplevelHandleDone (void* data, struct zwlr_foreign_toplevel_handle_v1* handle) {
 	const auto toplevel = static_cast<WaylandFullscreenToplevel*> (data);
 
 	const bool pendingRelevant = isFullscreenRelevant (*toplevel);
-	const bool currentRelevant = isCurrentlyRelevant (*toplevel);
 
-	if (currentRelevant != pendingRelevant) {
+	if (toplevel->countedRelevant != pendingRelevant) {
 	    if (pendingRelevant) {
 		++(*toplevel->data->fullscreenCount);
 	    } else {
@@ -176,16 +163,14 @@ namespace {
 	toplevel->current = toplevel->pending;
 	toplevel->currentActivated = toplevel->pendingActivated;
 	toplevel->currentMinimized = toplevel->pendingMinimized;
-	toplevel->currentValid = true;
+	toplevel->countedRelevant = pendingRelevant;
     }
 
     void toplevelHandleClosed (void* data, struct zwlr_foreign_toplevel_handle_v1* handle) {
 	const auto toplevel = static_cast<WaylandFullscreenToplevel*> (data);
 
 	// If it was counted as relevant fullscreen, remove it.
-	const bool currentRelevant = isCurrentlyRelevant (*toplevel);
-
-	if (currentRelevant) {
+	if (toplevel->countedRelevant) {
 	    if (*toplevel->data->fullscreenCount == 0) {
 		sLog.error ("Fullscreen count underflow on close of ", toplevel->appId, "!!!");
 	    } else {
@@ -221,7 +206,7 @@ namespace {
 	    .currentActivated = false,
 	    .pendingMinimized = false,
 	    .currentMinimized = false,
-	    .currentValid = false,
+	    .countedRelevant = false,
 	    .appId = {},
 	    .outputs = {},
 	    .data = cb,
@@ -372,7 +357,7 @@ bool WaylandFullScreenDetector::isFullscreenOn (const std::string& output) const
     }
 
     for (const auto toplevel : m_toplevels) {
-	if (!isCurrentlyRelevant (*toplevel)) {
+	if (!toplevel->countedRelevant) {
 	    continue;
 	}
 
