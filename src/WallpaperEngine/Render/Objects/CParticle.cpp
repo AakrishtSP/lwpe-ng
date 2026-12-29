@@ -42,9 +42,17 @@ CParticle::CParticle (Wallpapers::CScene& scene, const Particle& particle) :
 	    m_ropeUVSmoothing = renderer.uvSmoothing;
 
 	    if (renderer.name == "ropetrail") {
-		m_useTrailRenderer = true;
-		m_trailLength = renderer.length;
-		m_ropeSegments = std::max (2, static_cast<int> (renderer.segments));
+		m_useRopeTrailRenderer = true;
+		m_ropeSegments = static_cast<int> (renderer.segments);
+		if (m_ropeSegments < 2) {
+		    m_ropeSegments = 2;
+		} else if (m_ropeSegments > 32) {
+		    m_ropeSegments = 32;
+		}
+		m_trailInterval = std::max (renderer.length, 0.001f) / static_cast<float> (m_ropeSegments);
+		m_trailUVScale = renderer.uvScale != 0.0f ? 1.0f / renderer.uvScale : 1.0f;
+		m_trailFadeAlpha = renderer.fadeAlpha;
+		m_trailFadeSize = renderer.fadeSize;
 	    }
 	} else if (renderer.name == "spritetrail") {
 	    // spritetrail uses genericparticle with TRAILRENDERER combo
@@ -66,11 +74,23 @@ CParticle::CParticle (Wallpapers::CScene& scene, const Particle& particle) :
 
     // Calculate buffer sizes based on renderer type
     if (m_useRopeRenderer) {
-	// Rope: connects N particles with (N-1) segments, each subdivided into sub-segments
-	const int subdivision = std::max (1, m_ropeSubdivision);
-	const int maxSubSegments = std::max (1, static_cast<int> (m_maxParticles - 1)) * subdivision;
-	m_vertices.resize (maxSubSegments * 4 * ROPE_FLOATS_PER_VERTEX);
-	m_indices.resize (maxSubSegments * 6);
+	if (m_useRopeTrailRenderer) {
+	    // Rope trail: every particle writes one quad per history segment
+	    const size_t maxQuads = static_cast<size_t> (m_maxParticles) * m_ropeSegments;
+	    m_vertices.resize (maxQuads * 4 * ROPE_FLOATS_PER_VERTEX);
+	    m_indices.resize (maxQuads * 6);
+	    m_trailPositions.resize (static_cast<size_t> (m_maxParticles) * m_ropeSegments);
+	    m_trailCount.assign (m_maxParticles, 0);
+	    if (m_ropeUVScrolling) {
+		m_trailScrolls.assign (m_maxParticles, 0);
+	    }
+	} else {
+	    // Rope: connects N particles with (N-1) segments, each subdivided into sub-segments
+	    const int subdivision = std::max (1, m_ropeSubdivision);
+	    const int maxSubSegments = std::max (1, static_cast<int> (m_maxParticles - 1)) * subdivision;
+	    m_vertices.resize (maxSubSegments * 4 * ROPE_FLOATS_PER_VERTEX);
+	    m_indices.resize (maxSubSegments * 6);
+	}
     } else {
 	// Trail particles: (N+1) * 2 vertices for ribbon strip, N * 6 indices for N quads
 	// Normal particles: 4 vertices, 6 indices
@@ -180,7 +200,11 @@ void CParticle::render () {
 	// Skip update on first frame to avoid weird initial burst
 	// This ensures all particles start from a clean state
 	if (m_useRopeRenderer) {
-	    renderRope ();
+	    if (m_useRopeTrailRenderer) {
+		renderRopeTrail ();
+	    } else {
+		renderRope ();
+	    }
 	} else {
 	    renderSprites ();
 	}
@@ -201,7 +225,11 @@ void CParticle::render () {
     // Render particles
     if (m_particleCount > 0 && m_particle.material) {
 	if (m_useRopeRenderer) {
-	    renderRope ();
+	    if (m_useRopeTrailRenderer) {
+		renderRopeTrail ();
+	    } else {
+		renderRope ();
+	    }
 	} else {
 	    renderSprites ();
 	}
@@ -256,8 +284,21 @@ void CParticle::update (float dt) {
     }
 
     // Emit particles
+    const uint32_t countBeforeEmit = m_particleCount;
     for (auto& emitter : m_emitters) {
 	emitter (m_particles, m_particleCount, dt);
+    }
+    if (m_useRopeTrailRenderer) {
+	for (uint32_t i = countBeforeEmit; i < m_particleCount; i++) {
+	    auto* row = &m_trailPositions[static_cast<size_t> (i) * m_ropeSegments];
+	    for (int j = 0; j < m_ropeSegments; j++) {
+		row[j] = m_particles[i].position;
+	    }
+	    m_trailCount[i] = 1;
+	    if (m_ropeUVScrolling) {
+		m_trailScrolls[i] = 0;
+	    }
+	}
     }
 
     // Update particle age
@@ -313,11 +354,44 @@ void CParticle::update (float dt) {
 	if (m_particles[readIdx].isAlive ()) {
 	    if (writeIdx != readIdx) {
 		m_particles[writeIdx] = m_particles[readIdx];
+		if (m_useRopeTrailRenderer) {
+		    const size_t n = static_cast<size_t> (m_ropeSegments);
+		    std::copy_n (
+			m_trailPositions.begin () + static_cast<ptrdiff_t> (readIdx * n), n,
+			m_trailPositions.begin () + static_cast<ptrdiff_t> (writeIdx * n)
+		    );
+		    m_trailCount[writeIdx] = m_trailCount[readIdx];
+		    if (m_ropeUVScrolling) {
+			m_trailScrolls[writeIdx] = m_trailScrolls[readIdx];
+		    }
+		}
 	    }
 	    writeIdx++;
 	}
     }
     m_particleCount = writeIdx;
+
+    // Rope trail captures a history snapshot every `length / segments` seconds
+    if (m_useRopeTrailRenderer && m_particleCount > 0) {
+	m_trailTimer -= dt;
+	if (!(m_trailTimer > 0.0f)) {
+	    m_trailTimer = m_trailInterval;
+	    const uint32_t n = static_cast<uint32_t> (m_ropeSegments);
+	    for (uint32_t i = 0; i < m_particleCount; i++) {
+		auto* row = &m_trailPositions[static_cast<size_t> (i) * n];
+		for (uint32_t j = n - 1; j > 0; j--) {
+		    row[j] = row[j - 1];
+		}
+		row[0] = m_particles[i].position;
+		if (m_trailCount[i] < n) {
+		    m_trailCount[i]++;
+		}
+		if (m_ropeUVScrolling) {
+		    m_trailScrolls[i]++;
+		}
+	    }
+	}
+    }
 }
 
 const Particle& CParticle::getParticle () const { return m_particle; }
@@ -1658,6 +1732,16 @@ void CParticle::setupPass () {
     if (m_useTrailRenderer) {
 	m_passOverride->combos["TRAILRENDERER"] = 1;
     }
+    if (m_useRopeTrailRenderer) {
+	m_passOverride->combos["TRAILRENDERER"] = 1;
+	if (m_ropeUVScrolling) {
+	    m_passOverride->combos["TRAILSCROLLALPHA"] = 1;
+	}
+	if (m_trailFadeAlpha) {
+	    m_passOverride->combos["TRAILFADEALPHA"] = 1;
+	}
+	// TRAILFADESIZE is left off: the shader's non-geometry path writes sizeStart.w on a float
+    }
 
     // Force texture 0 to use the input (particle texture) rather than the shader's
     // default "util/white" annotation, which would override it in setupRenderTexture()
@@ -1909,7 +1993,18 @@ void CParticle::updateParticleViewProjection () {
 }
 
 void CParticle::updateParticleRenderVars () {
-    m_renderVar0 = glm::vec4 (m_trailLength, m_trailMaxLength, m_trailMinLength, 0.0f);
+    if (m_useRopeTrailRenderer) {
+	// ropetrail: z = fraction of the current history interval elapsed, w = segment count (- 1/2)
+	const float z = 1.0f - std::max (m_trailTimer, 0.0f) / m_trailInterval;
+	if (m_ropeUVScrolling) {
+	    const float unscaled = static_cast<float> (m_ropeSegments - 1);
+	    m_renderVar0 = glm::vec4 (unscaled, 0.0f, z, unscaled * m_trailUVScale);
+	} else {
+	    m_renderVar0 = glm::vec4 (0.0f, 0.0f, z, static_cast<float> (m_ropeSegments) - 0.5f);
+	}
+    } else {
+	m_renderVar0 = glm::vec4 (m_trailLength, m_trailMaxLength, m_trailMinLength, 0.0f);
+    }
 
     if (m_spritesheetFrames > 0 && m_spritesheetCols > 0 && m_spritesheetRows > 0) {
 	float frameWidth = 1.0f / static_cast<float> (m_spritesheetCols);
@@ -2275,6 +2370,91 @@ void CParticle::renderRope () {
 	m_indices[indexOffset++] = baseVertex + 0;
     }
 
+    drawRopeBuffers (vertexIndex, indexOffset);
+}
+
+void CParticle::renderRopeTrail () {
+    if (m_particleCount == 0 || m_pass == nullptr) {
+	return;
+    }
+
+    const uint32_t n = static_cast<uint32_t> (m_ropeSegments);
+    uint32_t vertexIndex = 0;
+    uint32_t indexOffset = 0;
+
+    for (uint32_t i = 0; i < m_particleCount; i++) {
+	const auto& p = m_particles[i];
+	if (!p.alive || !std::isfinite (p.position.x) || !std::isfinite (p.position.y) || !std::isfinite (p.position.z)
+	    || !std::isfinite (p.size) || p.size <= 0.0f) {
+	    continue;
+	}
+
+	const auto* history = &m_trailPositions[static_cast<size_t> (i) * n];
+	const float trailLength = static_cast<float> (m_trailCount[i]) * m_trailUVScale;
+	const float scroll = m_ropeUVScrolling ? static_cast<float> (m_trailScrolls[i]) : 0.0f;
+
+	// Every particle writes one ribbon quad per history segment; segments not yet filled
+	// (all history slots start at the birth position) are zero-length and skipped
+	for (uint32_t k = 0; k < n; k++) {
+	    const glm::vec3& start = (k == 0) ? p.position : history[k - 1];
+	    const glm::vec3& end = history[k];
+	    if (glm::distance (start, end) < 1e-5f) {
+		continue;
+	    }
+	    const glm::vec3& cp0 = (k <= 1) ? p.position : history[k - 2];
+	    const glm::vec3& cp1 = (k == n - 1) ? history[n - 1] : history[k + 1];
+	    const float w1 = m_ropeUVScrolling ? static_cast<float> (k) : trailLength;
+	    const float w2 = m_ropeUVScrolling ? static_cast<float> (k) - scroll : static_cast<float> (k);
+
+	    auto addVertex = [&] (float u, float v) {
+		const uint32_t base = vertexIndex * ROPE_FLOATS_PER_VERTEX;
+		m_vertices[base + 0] = start.x;
+		m_vertices[base + 1] = start.y;
+		m_vertices[base + 2] = start.z;
+		m_vertices[base + 3] = p.size;
+		m_vertices[base + 4] = end.x;
+		m_vertices[base + 5] = end.y;
+		m_vertices[base + 6] = end.z;
+		m_vertices[base + 7] = w1;
+		m_vertices[base + 8] = cp0.x;
+		m_vertices[base + 9] = cp0.y;
+		m_vertices[base + 10] = cp0.z;
+		m_vertices[base + 11] = w2;
+		m_vertices[base + 12] = cp1.x;
+		m_vertices[base + 13] = cp1.y;
+		m_vertices[base + 14] = cp1.z;
+		m_vertices[base + 15] = p.size;
+		m_vertices[base + 16] = p.color.r;
+		m_vertices[base + 17] = p.color.g;
+		m_vertices[base + 18] = p.color.b;
+		m_vertices[base + 19] = p.alpha;
+		m_vertices[base + 20] = u;
+		m_vertices[base + 21] = v;
+		m_vertices[base + 22] = p.color.r;
+		m_vertices[base + 23] = p.color.g;
+		m_vertices[base + 24] = p.color.b;
+		m_vertices[base + 25] = p.alpha;
+		vertexIndex++;
+	    };
+
+	    const uint32_t baseVertex = vertexIndex;
+	    addVertex (0.0f, 0.0f);
+	    addVertex (1.0f, 0.0f);
+	    addVertex (1.0f, 1.0f);
+	    addVertex (0.0f, 1.0f);
+	    m_indices[indexOffset++] = baseVertex + 0;
+	    m_indices[indexOffset++] = baseVertex + 1;
+	    m_indices[indexOffset++] = baseVertex + 2;
+	    m_indices[indexOffset++] = baseVertex + 2;
+	    m_indices[indexOffset++] = baseVertex + 3;
+	    m_indices[indexOffset++] = baseVertex + 0;
+	}
+    }
+
+    drawRopeBuffers (vertexIndex, indexOffset);
+}
+
+void CParticle::drawRopeBuffers (uint32_t vertexIndex, uint32_t indexOffset) {
     m_activeIndexCount = static_cast<GLsizei> (indexOffset);
     if (m_activeIndexCount == 0) {
 	return;
@@ -2282,8 +2462,8 @@ void CParticle::renderRope () {
 
 #if !NDEBUG
     std::string str = "Rope particles ";
-    str += this->getParticle ().name + " (" + std::to_string (this->getId ()) + ", " + this->getParticle ().particleFile
-	+ ")";
+    str += this->getParticle ().name + " (" + std::to_string (this->getId ()) + ", "
+	+ this->getParticle ().particleFile + ")";
     glPushDebugGroup (GL_DEBUG_SOURCE_APPLICATION, 0, -1, str.c_str ());
 #endif
 

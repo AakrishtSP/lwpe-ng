@@ -6,6 +6,7 @@
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 #include "WallpaperEngine/Scripting/ScriptableObject.h"
 
+#include <cstdint>
 #include <functional>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
@@ -163,6 +164,8 @@ protected:
     // Rendering
     void renderSprites ();
     void renderRope ();
+    void renderRopeTrail ();
+    void drawRopeBuffers (uint32_t vertexIndex, uint32_t indexOffset);
     void setupPass ();
     void setupGeometryCallbacks ();
     void setupParticleUniforms ();
@@ -238,12 +241,23 @@ private:
     float m_trailMinLength { 0.0f };
     // Rope renderer (rope + ropetrail both use genericropeparticle shader)
     bool m_useRopeRenderer { false };
+    bool m_useRopeTrailRenderer { false };
     int m_ropeSubdivision { 4 }; // Catmull-Rom subdivisions between points (smoothing)
     int m_ropeSegments { 4 }; // ropetrail: historical position snapshots per particle
     float m_ropeUVScale { 1.0f };
     bool m_ropeUVScrolling { false };
     bool m_ropeUVSmoothing { true }; // rope only
     bool m_uniformLifetimes { false }; // true when lifetime min==max (enables UV smoothing)
+
+    // Rope trail history: one row of m_ropeSegments positions per particle, newest first
+    float m_trailInterval { 1.0f }; // seconds between history samples (length / segments)
+    float m_trailTimer { 0.0f };
+    float m_trailUVScale { 1.0f }; // K = 1 / uvscale
+    bool m_trailFadeAlpha { false };
+    bool m_trailFadeSize { false };
+    std::vector<glm::vec3> m_trailPositions;
+    std::vector<uint16_t> m_trailCount;
+    std::vector<uint16_t> m_trailScrolls;
 
     // Per-vertex float counts for different renderer types
     static constexpr int SPRITE_FLOATS_PER_VERTEX = 17;
