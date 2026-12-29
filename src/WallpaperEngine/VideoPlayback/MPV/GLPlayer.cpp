@@ -272,6 +272,13 @@ void GLPlayer::init () {
     mpv_set_option_string (this->m_handle, "clipboard-backends", "vo");
     mpv_set_option_string (this->m_handle, "profile", "fast");
     mpv_set_option_string (this->m_handle, "untimed", this->m_untimed ? "yes" : "no");
+    // Wallpapers don't use mpv scripts/UI helpers; skip loading them to save threads
+    mpv_set_option_string (this->m_handle, "load-scripts", "no");
+    mpv_set_option_string (this->m_handle, "ytdl", "no");
+    mpv_set_option_string (this->m_handle, "load-console", "no");
+    mpv_set_option_string (this->m_handle, "load-stats-overlay", "no");
+    mpv_set_option_string (this->m_handle, "load-auto-profiles", "no");
+    mpv_set_option_string (this->m_handle, "osc", "no");
     // Keep our own video/audio sinks identifiable for automute
     mpv_set_option_string (this->m_handle, "audio-client-name", "linux-wallpaperengine");
     if (this->m_volume <= 0.0) {
