@@ -33,6 +33,11 @@ public:
     void load () const;
     bool isReady () const override;
 
+    /**
+     * @return Whether the image dimensions fit GL texture limits and a signed 32-bit RGBA byte count
+     */
+    [[nodiscard]] static bool isValidImageSize (uint32_t width, uint32_t height, int maxTextureSize);
+
 private:
     std::vector<FrameSharedPtr> m_frames;
     mutable glm::vec4 m_resolution;

@@ -6,6 +6,9 @@
 #include "WallpaperEngine/Media/MediaSource.h"
 #include "stb_image.h"
 
+#include <climits>
+#include <cstdint>
+
 using namespace WallpaperEngine::Render;
 
 int albumtexture_read (void* user, char* data, int size) {
@@ -69,7 +72,17 @@ void AlbumTexture::update () const { }
 void AlbumTexture::copyContents (const TextureProvider& other) const noexcept {
     // fallback to gpu -> cpu -> gpu copy
     // RGBA8 texture: 4 bytes per pixel
-    size_t bufferSize = other.getTextureWidth (0) * other.getTextureHeight (0) * 4;
+    GLint maxTextureSize = 0;
+    glGetIntegerv (GL_MAX_TEXTURE_SIZE, &maxTextureSize);
+
+    const uint32_t width = other.getTextureWidth (0);
+    const uint32_t height = other.getTextureHeight (0);
+
+    if (!isValidImageSize (width, height, maxTextureSize)) {
+	return;
+    }
+
+    const size_t bufferSize = static_cast<size_t> (width) * height * 4;
 
     uint8_t* buffer = new uint8_t[bufferSize];
 
@@ -77,7 +90,7 @@ void AlbumTexture::copyContents (const TextureProvider& other) const noexcept {
     glBindTexture (GL_TEXTURE_2D, other.getTextureID (0));
 
     if (GLEW_VERSION_4_5) {
-	glGetnTexImage (GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, bufferSize, buffer);
+	glGetnTexImage (GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei> (bufferSize), buffer);
     } else {
 	glGetTexImage (GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, buffer);
     }
@@ -92,14 +105,17 @@ void AlbumTexture::copyContents (const TextureProvider& other) const noexcept {
     delete[] buffer;
 
     // copy over the important metadata
-    this->m_width = other.getTextureWidth (0);
-    this->m_height = other.getTextureHeight (0);
+    this->m_width = width;
+    this->m_height = height;
     this->m_resolution = *other.getResolution ();
 }
 
 void AlbumTexture::load () const {
     this->m_width = 0;
     this->m_height = 0;
+
+    GLint maxTextureSize = 0;
+    glGetIntegerv (GL_MAX_TEXTURE_SIZE, &maxTextureSize);
 
     for (const auto& project : this->getContext ().getApp ().getBackgrounds () | std::views::values) {
 	try {
@@ -117,7 +133,7 @@ void AlbumTexture::load () const {
 
 	    ScopeGuard guard ([dataptr] { stbi_image_free (dataptr); });
 
-	    if (width == 0 || height == 0) {
+	    if (!isValidImageSize (static_cast<uint32_t> (width), static_cast<uint32_t> (height), maxTextureSize)) {
 		continue;
 	    }
 
@@ -138,4 +154,19 @@ void AlbumTexture::load () const {
 bool AlbumTexture::isReady () const {
     // these are only ready to be rendered if their content's are present
     return this->m_width > 0 && this->m_height > 0;
+}
+
+bool AlbumTexture::isValidImageSize (const uint32_t width, const uint32_t height, const int maxTextureSize) {
+    if (width == 0 || height == 0) {
+	return false;
+    }
+
+    if (maxTextureSize > 0 && (width > static_cast<uint32_t> (maxTextureSize)
+			       || height > static_cast<uint32_t> (maxTextureSize))) {
+	return false;
+    }
+
+    // RGBA8 readback size must fit the GLsizei parameter of glGetnTexImage/glTexImage2D
+    const uint64_t bytes = static_cast<uint64_t> (width) * height * 4;
+    return bytes <= static_cast<uint64_t> (INT_MAX);
 }
