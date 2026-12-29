@@ -319,7 +319,17 @@ bool WaylandFullScreenDetector::anythingFullscreen () const {
     if (!m_toplevelManager) {
 	return false;
     }
-    wl_display_roundtrip (m_display);
+    // the state changes at human speed (windows opening and closing), but this is checked every
+    // rendered frame, so a roundtrip per call is wasted compositor I/O on the render thread;
+    // refresh at the same cadence the pause poll uses (250ms)
+    constexpr auto REFRESH_INTERVAL = std::chrono::milliseconds (250);
+    const auto now = std::chrono::steady_clock::now ();
+
+    if (now - m_lastRefresh >= REFRESH_INTERVAL) {
+	wl_display_roundtrip (m_display);
+	m_lastRefresh = now;
+    }
+
     return m_fullscreenCount > 0;
 }
 

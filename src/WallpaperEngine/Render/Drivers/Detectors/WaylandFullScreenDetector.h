@@ -2,6 +2,7 @@
 
 #ifdef ENABLE_WAYLAND
 
+#include <chrono>
 #include <glm/vec4.hpp>
 #include <map>
 #include <set>
@@ -49,6 +50,8 @@ private:
     std::set<WaylandFullscreenToplevel*> m_toplevels {};
     /** Outputs bound on the detector's own connection, used to tell which output a toplevel is on */
     std::map<wl_output*, WaylandFullscreenDetectorOutput> m_outputs {};
+    /** Last toplevel-state refresh; a roundtrip every rendered frame is wasted compositor I/O */
+    mutable std::chrono::steady_clock::time_point m_lastRefresh {};
 
     WaylandFullscreenDetectorCallbackData m_callbackData {};
 
