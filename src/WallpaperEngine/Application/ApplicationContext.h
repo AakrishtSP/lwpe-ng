@@ -53,7 +53,8 @@ public:
     };
 
     struct PlaylistSettings {
-	uint32_t delayMinutes = 60;
+	/** Switch delay converted to seconds using the playlist's timeunit */
+	uint32_t delaySeconds = 3600;
 	std::string mode = "timer";
 	std::string order = "sequential";
 	bool updateOnPause = false;
@@ -265,6 +266,12 @@ public:
 
     [[nodiscard]] int getArgc () const;
     [[nodiscard]] char** getArgv () const;
+
+    /**
+     * Converts a playlist delay + timeunit ("seconds", "minutes", "hours") into seconds,
+     * clamped to at least one second
+     */
+    static uint32_t playlistDelaySeconds (uint32_t delay, const std::string& timeunit);
 
 private:
     /** Program argument count on startup */

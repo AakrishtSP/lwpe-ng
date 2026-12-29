@@ -301,8 +301,8 @@ void WallpaperApplication::initializePlaylists () {
 	    }
 	}
 
-	const uint32_t delayMinutes = std::max<uint32_t> (1, state.definition.settings.delayMinutes);
-	state.nextSwitch = now + std::chrono::minutes (delayMinutes);
+	const uint32_t delaySeconds = std::max<uint32_t> (1, state.definition.settings.delaySeconds);
+	state.nextSwitch = now + std::chrono::seconds (delaySeconds);
 	state.lastUpdate = now;
 
 	this->m_activePlaylists.insert_or_assign (key, std::move (state));
@@ -408,8 +408,8 @@ void WallpaperApplication::advancePlaylist (
 
     if (!this->selectNextCandidate (playlist, candidateOrderIndex)) {
 	sLog.error ("All playlist items failed for ", screen, ", keeping current wallpaper");
-	const uint32_t delayMinutes = std::max<uint32_t> (1, playlist.definition.settings.delayMinutes);
-	playlist.nextSwitch = now + std::chrono::minutes (delayMinutes);
+	const uint32_t delaySeconds = std::max<uint32_t> (1, playlist.definition.settings.delaySeconds);
+	playlist.nextSwitch = now + std::chrono::seconds (delaySeconds);
 	return;
     }
 
@@ -421,8 +421,8 @@ void WallpaperApplication::advancePlaylist (
 
 	if (!this->selectNextCandidate (playlist, candidateOrderIndex)) {
 	    sLog.error ("All playlist items failed for ", screen, ", keeping current wallpaper");
-	    const uint32_t delayMinutes = std::max<uint32_t> (1, playlist.definition.settings.delayMinutes);
-	    playlist.nextSwitch = now + std::chrono::minutes (delayMinutes);
+	    const uint32_t delaySeconds = std::max<uint32_t> (1, playlist.definition.settings.delaySeconds);
+	    playlist.nextSwitch = now + std::chrono::seconds (delaySeconds);
 	    return;
 	}
     }
@@ -477,8 +477,8 @@ void WallpaperApplication::advancePlaylist (
 	sLog.error ("Failed to load wallpaper for ", screen, ", will retry on next cycle");
     }
 
-    const uint32_t delayMinutes = std::max<uint32_t> (1, playlist.definition.settings.delayMinutes);
-    playlist.nextSwitch = now + std::chrono::minutes (delayMinutes);
+    const uint32_t delaySeconds = std::max<uint32_t> (1, playlist.definition.settings.delaySeconds);
+    playlist.nextSwitch = now + std::chrono::seconds (delaySeconds);
 }
 
 void WallpaperApplication::updatePlaylists () {

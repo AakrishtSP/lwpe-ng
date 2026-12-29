@@ -5,6 +5,7 @@
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -107,10 +108,31 @@ ApplicationContext::buildPlaylistDefinition (const JSON& playlistJson, const std
     return definition;
 }
 
+uint32_t ApplicationContext::playlistDelaySeconds (const uint32_t delay, const std::string& timeunit) {
+    std::string unit = timeunit;
+    std::ranges::transform (unit, unit.begin (), [] (const unsigned char c) { return std::tolower (c); });
+
+    uint64_t multiplier = 60;
+
+    if (unit == "seconds" || unit == "second" || unit == "sec" || unit == "s") {
+	multiplier = 1;
+    } else if (unit == "hours" || unit == "hour" || unit == "hr" || unit == "h") {
+	multiplier = 3600;
+    } else if (!unit.empty () && unit != "minutes" && unit != "minute" && unit != "min" && unit != "m") {
+	sLog.error ("Unknown playlist timeunit \"", timeunit, "\", treating the delay as minutes");
+    }
+
+    const uint64_t seconds = std::clamp<uint64_t> (static_cast<uint64_t> (delay) * multiplier, 1, UINT32_MAX);
+    return static_cast<uint32_t> (seconds);
+}
+
 ApplicationContext::PlaylistSettings ApplicationContext::parsePlaylistSettings (const JSON& playlistJson) const {
     PlaylistSettings settings;
     const auto settingsJson = playlistJson.optional ("settings");
-    settings.delayMinutes = settingsJson ? settingsJson->optional<uint32_t> ("delay", 60) : 60;
+    const uint32_t delay = settingsJson ? settingsJson->optional<uint32_t> ("delay", 60) : 60;
+    const std::string timeunit
+	= settingsJson ? settingsJson->optional<std::string> ("timeunit", "minutes") : "minutes";
+    settings.delaySeconds = playlistDelaySeconds (delay, timeunit);
     settings.mode = settingsJson ? settingsJson->optional<std::string> ("mode", "timer") : "timer";
     settings.order = settingsJson ? settingsJson->optional<std::string> ("order", "sequential") : "sequential";
     settings.updateOnPause = settingsJson ? settingsJson->optional<bool> ("updateonpause", false) : false;
