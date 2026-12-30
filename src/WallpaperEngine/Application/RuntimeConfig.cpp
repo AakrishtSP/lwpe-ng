@@ -165,6 +165,9 @@ const std::set<std::string> STARTUP_KEYS = {
     "silent",
     "hwdec",
     "disable_particles",
+    "disable_smoke",
+    "disable_weather",
+    "disable_ambient_particles",
     "no_automute",
     "no_audio_processing",
     "no_fullscreen_pause",
@@ -403,7 +406,8 @@ bool RuntimeConfig::applySetting (
     } else if (
 	key == "no_automute" || key == "no_audio_processing" || key == "no_fullscreen_pause"
 	|| key == "fullscreen_pause_only_active" || key == "pause_on_any_window" || key == "pause_on_tiled_only"
-	|| key == "disable_particles"
+	|| key == "disable_particles" || key == "disable_smoke" || key == "disable_weather"
+	|| key == "disable_ambient_particles"
     ) {
 	bool parsed = false;
 	if (!parseBool (value, parsed)) {
@@ -421,6 +425,12 @@ bool RuntimeConfig::applySetting (
 	    settings.render.pauseOnAnyWindow = parsed;
 	} else if (key == "pause_on_tiled_only") {
 	    settings.render.pauseOnAnyWindowTiledOnly = parsed;
+	} else if (key == "disable_smoke") {
+	    settings.general.disableSmokeParticles = parsed;
+	} else if (key == "disable_weather") {
+	    settings.general.disableWeatherParticles = parsed;
+	} else if (key == "disable_ambient_particles") {
+	    settings.general.disableAmbientParticles = parsed;
 	} else {
 	    settings.general.disableParticles = parsed;
 	}
@@ -504,6 +514,15 @@ std::optional<std::string> RuntimeConfig::formatSetting (const ApplicationContex
     }
     if (key == "disable_particles") {
 	return formatBool (settings.general.disableParticles);
+    }
+    if (key == "disable_smoke") {
+	return formatBool (settings.general.disableSmokeParticles);
+    }
+    if (key == "disable_weather") {
+	return formatBool (settings.general.disableWeatherParticles);
+    }
+    if (key == "disable_ambient_particles") {
+	return formatBool (settings.general.disableAmbientParticles);
     }
     if (key == "no_automute") {
 	return formatBool (!settings.audio.automute);

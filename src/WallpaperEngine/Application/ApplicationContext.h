@@ -107,6 +107,12 @@ public:
 	    bool dumpStructure;
 	    /** If the user requested the particles to be deactivated */
 	    bool disableParticles;
+	    /** If the user requested fog/smoke particle systems to be skipped */
+	    bool disableSmokeParticles;
+	    /** If the user requested rain/snow/weather particle systems to be skipped */
+	    bool disableWeatherParticles;
+	    /** If the user requested dust/embers/stars/light-shaft particles to be skipped */
+	    bool disableAmbientParticles;
 	    /** The path to the assets folder */
 	    std::filesystem::path assets;
 	    /** Optional Unix socket path used for runtime control (lwpectl) */
@@ -260,6 +266,10 @@ public:
         .general = {
             .onlyListProperties = false,
             .dumpStructure = false,
+            .disableParticles = false,
+            .disableSmokeParticles = false,
+            .disableWeatherParticles = false,
+            .disableAmbientParticles = false,
             .assets = "",
             .controlSocket = "",
             .completions = "",

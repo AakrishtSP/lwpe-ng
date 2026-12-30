@@ -757,6 +757,21 @@ void ApplicationContext::loadSettingsFromArgv () {
 	.flag ()
 	.action ([this] (const std::string& value) -> void { this->settings.general.disableParticles = true; });
 
+    configurationGroup.add_argument ("--disable-smoke")
+	.help ("Disables fog, smoke and mist particle systems")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.general.disableSmokeParticles = true; });
+
+    configurationGroup.add_argument ("--disable-weather")
+	.help ("Disables rain, snow, splash and lightning particle systems")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.general.disableWeatherParticles = true; });
+
+    configurationGroup.add_argument ("--disable-ambient-particles")
+	.help ("Disables dust, embers, stars and light-shaft particle systems")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.general.disableAmbientParticles = true; });
+
     configurationGroup.add_argument ("--disable-mouse")
 	.help ("Disables mouse interaction with the backgrounds")
 	.flag ()

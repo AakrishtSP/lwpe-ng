@@ -149,3 +149,21 @@ TEST_CASE ("Runtime config: save updates managed keys and preserves comments and
     CHECK (second.settings.render.imageFilter == "lutx32_amber");
     std::filesystem::remove_all (root, ec);
 }
+
+TEST_CASE ("Runtime config: particle category filters parse, apply and format") {
+    char arg0[] = "lwpe";
+    char* argv[] = { arg0 };
+    ApplicationContext context (1, argv);
+    std::string error;
+
+    REQUIRE (RuntimeConfig::applySetting (context, "disable_smoke", "true", true, error));
+    CHECK (context.settings.general.disableSmokeParticles);
+    CHECK (RuntimeConfig::formatSetting (context, "disable_smoke") == "true");
+    REQUIRE (RuntimeConfig::applySetting (context, "disable_weather", "1", true, error));
+    CHECK (context.settings.general.disableWeatherParticles);
+    CHECK (RuntimeConfig::formatSetting (context, "disable_weather") == "true");
+    REQUIRE (RuntimeConfig::applySetting (context, "disable_ambient_particles", "false", true, error));
+    CHECK_FALSE (context.settings.general.disableAmbientParticles);
+    CHECK (RuntimeConfig::formatSetting (context, "disable_ambient_particles") == "false");
+    CHECK_FALSE (RuntimeConfig::applySetting (context, "disable_smoke", "maybe", true, error));
+}

@@ -1,5 +1,6 @@
 #include "CParticle.h"
 #include "ParticleOverride.h"
+#include "ParticleFilter.h"
 
 #include "WallpaperEngine/Data/Model/Property.h"
 #include "WallpaperEngine/Data/Parsers/ObjectParser.h"
@@ -232,6 +233,19 @@ void CParticle::setupChildren () {
 	}
 
 	ParticleUniquePtr childParticle (static_cast<Particle*> (parsed.release ()));
+
+	const auto& generalSettings = getScene ().getContext ().getApp ().getContext ().settings.general;
+	const ParticleFilter::DisabledFilters particleFilters {
+	    .smoke = generalSettings.disableSmokeParticles,
+	    .weather = generalSettings.disableWeatherParticles,
+	    .ambient = generalSettings.disableAmbientParticles,
+	};
+	if (ParticleFilter::shouldSkip (
+		childParticle->name, childParticle->particleFile,
+		childParticle->material != nullptr ? childParticle->material->filename : "", particleFilters
+	    )) {
+	    continue;
+	}
 
 	glm::mat4 local (1.0f);
 	local = glm::translate (local, glm::vec3 (child.origin.x, -child.origin.y, child.origin.z));

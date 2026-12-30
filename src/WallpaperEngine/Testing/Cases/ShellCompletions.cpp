@@ -21,6 +21,15 @@ TEST_CASE ("Shell completions: bash, zsh and fish scripts are generated") {
 	    CHECK (engine.find ("--completions") != std::string::npos);
 	}
 	CHECK_FALSE (control.empty ());
+	if (shell == "fish") {
+	    CHECK (engine.find ("-l disable-smoke") != std::string::npos);
+	    CHECK (engine.find ("-l disable-weather") != std::string::npos);
+	    CHECK (engine.find ("-l disable-ambient-particles") != std::string::npos);
+	} else {
+	    CHECK (engine.find ("--disable-smoke") != std::string::npos);
+	    CHECK (engine.find ("--disable-weather") != std::string::npos);
+	    CHECK (engine.find ("--disable-ambient-particles") != std::string::npos);
+	}
 	CHECK (control.find ("lwpectl") != std::string::npos);
 	CHECK (control.find ("reload") != std::string::npos);
 	CHECK (control.find ("save") != std::string::npos);

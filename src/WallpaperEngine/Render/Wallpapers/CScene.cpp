@@ -1,5 +1,6 @@
 #include "WallpaperEngine/Render/Objects/CImage.h"
 #include "WallpaperEngine/Render/Objects/CParticle.h"
+#include "WallpaperEngine/Render/Objects/ParticleFilter.h"
 #include "WallpaperEngine/Render/Objects/CSound.h"
 #include "WallpaperEngine/Render/Objects/CText.h"
 #include <cmath>
@@ -287,13 +288,26 @@ Render::CObject* CScene::dispatchObjectType (const Object& object) {
     } else if (object.is<Particle> ()) {
 	const auto& particleData = *object.as<Particle> ();
 
-	if (this->getContext ().getApp ().getContext ().settings.general.disableParticles == true) {
+	const auto& generalSettings = this->getContext ().getApp ().getContext ().settings.general;
+	if (generalSettings.disableParticles) {
 	    sLog.debug ("Ignoring particle system (disabled in settings): ", particleData.name);
 	    return nullptr;
 	}
 
 	if (particleData.material == nullptr || particleData.material->material == nullptr) {
 	    sLog.error ("Ignoring particle system without a material: ", particleData.name);
+	    return nullptr;
+	}
+
+	const Objects::ParticleFilter::DisabledFilters particleFilters {
+	    .smoke = generalSettings.disableSmokeParticles,
+	    .weather = generalSettings.disableWeatherParticles,
+	    .ambient = generalSettings.disableAmbientParticles,
+	};
+	if (Objects::ParticleFilter::shouldSkip (
+		particleData.name, particleData.particleFile, particleData.material->filename, particleFilters
+	    )) {
+	    sLog.debug ("Ignoring particle system (filtered in settings): ", particleData.name);
 	    return nullptr;
 	}
 
