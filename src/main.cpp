@@ -7,6 +7,7 @@
 #include "WallpaperEngine/Application/ApplicationContext.h"
 #include "WallpaperEngine/Application/PauseSignals.h"
 #include "WallpaperEngine/Application/RuntimeControl.h"
+#include "WallpaperEngine/Application/ShellCompletions.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "include/cef_app.h"
@@ -135,6 +136,13 @@ int main (int argc, char* argv[]) {
 	WallpaperEngine::Application::PauseSignals pauseSignals (appContext);
 
 	appContext.loadSettingsFromArgv ();
+
+	if (!appContext.settings.general.completions.empty ()) {
+	    const bool ok = WallpaperEngine::Application::ShellCompletions::printEngine (
+		appContext.settings.general.completions, std::cout, std::cerr
+	    );
+	    return ok ? 0 : 1;
+	}
 
 	app = new WallpaperEngine::Application::WallpaperApplication (appContext);
 

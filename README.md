@@ -226,6 +226,7 @@ If you're one of those developers, feel free to open an issue to get your projec
 | `--config <path>` | Declarative runtime config file (default: `$XDG_CONFIG_HOME/lwpe-ng/lwpe.conf`) |
 | `--no-config` | Ignore the runtime config file (the DMS plugin uses this to keep per-scene settings authoritative) |
 | `--control-socket <path>` | Unix socket for `lwpectl` (default: `$XDG_RUNTIME_DIR/lwpe-ng/<pid>.sock`) |
+| `--completions <shell>` | Print shell completions for `bash`, `zsh`, or `fish` and exit |
 
 ### ⚙️ Runtime configuration and `lwpectl`
 
@@ -284,6 +285,10 @@ lwpectl --pid 1234 set image_filter ""      # target a specific engine process
 other config lines are preserved. If `lwpectl` is not in `PATH`, `linux-wallpaperengine ctl <args>` is
 equivalent. `save` does not change monitor/background declarations — restart the engine for startup-only
 changes.
+
+Shell completions can be generated with `linux-wallpaperengine --completions bash|zsh|fish` and
+`lwpectl --completions bash|zsh|fish`; the Arch package generates and installs them for
+`linux-wallpaperengine`, `lwpe`, `lwpe-ng`, and `lwpectl`.
 
 ### ⏸️ Pausing from other programs
 

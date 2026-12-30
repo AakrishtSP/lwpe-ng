@@ -2,6 +2,7 @@
 
 #include "ApplicationContext.h"
 #include "RuntimeConfig.h"
+#include "ShellCompletions.h"
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <cerrno>
@@ -181,13 +182,57 @@ std::filesystem::path resolveSocketPath (const std::string& explicitSocket, cons
 }
 
 void printUsage (std::ostream& out) {
-    out << "Usage: lwpectl [--socket PATH | --pid PID] <command> [args]\n"
+    std::string keys;
+    for (const auto& key : RuntimeConfig::liveSettingKeys ()) {
+	if (!keys.empty ()) {
+	    keys += ", ";
+	}
+	keys += key;
+    }
+    out << "Usage: lwpectl [options] <command> [args]\n"
+	<< "\n"
+	<< "Talk to a running lwpe-ng engine over its runtime control socket.\n"
+	<< "\n"
+	<< "Options:\n"
+	<< "  -h, --help              Show this help\n"
+	<< "      --completions SHELL Print shell completions (bash, zsh, fish)\n"
+	<< "  -s, --socket PATH       Control socket path (default: $XDG_RUNTIME_DIR/lwpe-ng/<pid>.sock)\n"
+	<< "      --pid PID           Target a specific engine process\n"
 	<< "\n"
 	<< "Commands:\n"
-	<< "  set <key> <value> [<key> <value> ...]  Change runtime setting(s) live\n"
-	<< "  get [key]                               Print runtime setting(s)\n"
-	<< "  reload                                  Reload the config file's runtime settings\n"
-	<< "  save                                    Save current runtime settings to the config file\n";
+	<< "  set <key> <value> [<key> <value> ...]  Change runtime settings live\n"
+	<< "  get [key]                               Print one setting or all runtime settings\n"
+	<< "  reload                                  Re-read runtime settings from the config file\n"
+	<< "  save                                    Write current runtime settings to the config file\n"
+	<< "\n"
+	<< "Runtime keys:\n"
+	<< "  " << keys << "\n"
+	<< "\n"
+	<< "Config file:\n"
+	<< "  " << RuntimeConfig::defaultConfigPath ().string () << " (or --config PATH)\n"
+	<< "\n"
+	<< "Examples:\n"
+	<< "  lwpectl set flip_x true brightness 1.1\n"
+	<< "  lwpectl --pid 1234 get\n"
+	<< "  lwpectl save\n";
+}
+
+void printCommandUsage (const std::string& command, std::ostream& out) {
+    if (command == "set") {
+	out << "Usage: lwpectl [options] set <key> <value> [<key> <value> ...]\n"
+	    << "Change one or more live runtime settings on the running engine.\n";
+    } else if (command == "get") {
+	out << "Usage: lwpectl [options] get [key]\n"
+	    << "Print one runtime setting, or all runtime settings when no key is given.\n";
+    } else if (command == "reload") {
+	out << "Usage: lwpectl [options] reload\n"
+	    << "Re-read runtime settings from the engine's config file.\n";
+    } else if (command == "save") {
+	out << "Usage: lwpectl [options] save\n"
+	    << "Write the current runtime settings back to the engine's config file.\n";
+    } else {
+	out << "Unknown command '" << command << "'. Use lwpectl --help for the command list.\n";
+    }
 }
 } // namespace
 
@@ -389,6 +434,16 @@ int RuntimeControl::runClient (const std::vector<std::string>& args) {
 	    printUsage (std::cout);
 	    return 0;
 	}
+	if (arg == "--completions") {
+	    if (++index >= args.size ()) {
+		std::cerr << "lwpectl: --completions needs a shell (bash, zsh, fish)\n";
+		return 1;
+	    }
+	    return ShellCompletions::printControl (args[index], std::cout, std::cerr) ? 0 : 1;
+	}
+	if (arg.rfind ("--completions=", 0) == 0) {
+	    return ShellCompletions::printControl (arg.substr (14), std::cout, std::cerr) ? 0 : 1;
+	}
 	if (arg == "-s" || arg == "--socket") {
 	    if (++index >= args.size ()) {
 		std::cerr << "lwpectl: " << arg << " needs a path\n";
@@ -434,6 +489,10 @@ int RuntimeControl::runClient (const std::vector<std::string>& args) {
 	return 1;
     }
     const std::string command = args[index++];
+    if (index < args.size () && (args[index] == "-h" || args[index] == "--help")) {
+	printCommandUsage (command, std::cout);
+	return command == "set" || command == "get" || command == "reload" || command == "save" ? 0 : 1;
+    }
 
     std::string error;
     const auto socketPath = resolveSocketPath (explicitSocket, explicitPid, error);

@@ -851,6 +851,11 @@ void ApplicationContext::loadSettingsFromArgv () {
 	.help ("Unix socket path used by lwpectl (default: $XDG_RUNTIME_DIR/lwpe-ng/<pid>.sock)")
 	.action ([this] (const std::string& value) -> void { this->settings.general.controlSocket = value; });
 
+    configGroup.add_argument ("--completions")
+	.help ("Print a shell completion script (bash, zsh, or fish) and exit")
+	.choices ("bash", "zsh", "fish")
+	.action ([this] (const std::string& value) -> void { this->settings.general.completions = value; });
+
     program.add_epilog (
 	"Usage examples:\n"
 	"  linux-wallpaperengine --screen-root HDMI-1 --bg 2317494988 --scaling fill --clamp border\n"
@@ -864,6 +869,8 @@ void ApplicationContext::loadSettingsFromArgv () {
 	"    Runs the background 2317494988 on two screens, one on HDMI-1 and the other on HDMI-2\n\n"
 	"  linux-wallpaperengine --screen-span HDMI-1,HDMI-2 --bg 2317494988 --scaling fill\n"
 	"    Spans the background 2317494988 across HDMI-1 and HDMI-2 as a single stretched wallpaper\n\n"
+	"  lwpe ctl set flip_x true brightness 1.1\n"
+	"    Changes runtime settings of the running engine via lwpectl\n\n"
     );
 
     if (this->m_configEnabled && !this->m_configPath.empty ()) {
@@ -872,6 +879,10 @@ void ApplicationContext::loadSettingsFromArgv () {
 
     try {
 	program.parse_known_args (this->m_argc, this->m_argv);
+
+	if (!this->settings.general.completions.empty ()) {
+	    return;
+	}
 
 	if (this->settings.general.defaultBackground.empty ()) {
 	    throw std::runtime_error ("At least one background ID must be specified");
@@ -926,6 +937,10 @@ void ApplicationContext::resolveConfigPathFromArgv () {
 
     for (int i = 1; i < this->m_argc; ++i) {
 	const std::string arg = this->m_argv[i];
+	if (arg == "--help" || arg == "-h" || arg == "--completions" || arg.rfind ("--completions=", 0) == 0) {
+	    // keep --help and --completions output free of config/handler logs
+	    this->m_configEnabled = false;
+	}
 	if (arg == "--config" && i + 1 < this->m_argc) {
 	    this->m_configPath = this->m_argv[++i];
 	    this->m_configExplicit = true;

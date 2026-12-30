@@ -107,6 +107,8 @@ public:
 	    std::filesystem::path assets;
 	    /** Optional Unix socket path used for runtime control (lwpectl) */
 	    std::string controlSocket;
+	    /** Requested shell completion script (bash, zsh, fish) */
+	    std::string completions;
 	    /** Background to load (provided as the final argument) as fallback for multi-screen setups */
 	    std::filesystem::path defaultBackground;
 	    /** The backgrounds specified for different screens */
@@ -256,6 +258,7 @@ public:
             .dumpStructure = false,
             .assets = "",
             .controlSocket = "",
+            .completions = "",
             .defaultBackground = "",
             .screenBackgrounds = {},
             .properties = {},

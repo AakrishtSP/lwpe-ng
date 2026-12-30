@@ -334,6 +334,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Application/RuntimeConfig.h
     src/WallpaperEngine/Application/RuntimeControl.cpp
     src/WallpaperEngine/Application/RuntimeControl.h
+    src/WallpaperEngine/Application/ShellCompletions.cpp
+    src/WallpaperEngine/Application/ShellCompletions.h
     src/WallpaperEngine/Application/WallpaperApplication.cpp
     src/WallpaperEngine/Application/WallpaperApplication.h
 
@@ -616,7 +618,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/WaylandPause.cpp
         src/WallpaperEngine/Testing/Cases/VectorBuilder.cpp
         src/WallpaperEngine/Testing/Cases/VisualEffects.cpp
-        src/WallpaperEngine/Testing/Cases/RuntimeConfig.cpp)
+        src/WallpaperEngine/Testing/Cases/RuntimeConfig.cpp
+        src/WallpaperEngine/Testing/Cases/ShellCompletions.cpp)
 endif()
 
 add_library(
