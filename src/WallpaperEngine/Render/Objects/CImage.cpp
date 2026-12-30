@@ -1,4 +1,5 @@
 #include "CImage.h"
+#include "BasePassCache.h"
 
 #include "CRenderable.h"
 
@@ -1334,8 +1335,15 @@ void CImage::setup () {
 
     this->setupPasses ();
 
+    std::vector<const void*> passDestinations;
+    passDestinations.reserve (this->m_passes.size ());
+    for (const auto* pass : this->m_passes) {
+	passDestinations.push_back (pass->getDestination ());
+    }
+
     // Cache the base material pass for images with effects when the base pass only samples its
-    // own texture and has no dynamic inputs (video frame changes invalidate via content version).
+    // own texture and has no dynamic inputs (video frame changes invalidate via content version),
+    // and no later effect pass ping-pongs back into the base pass's FBO.
     if (!this->m_hasPuppetMesh && this->m_passes.size () >= 2 && !this->getImage ().effects.empty ()) {
 	const auto* basePass = this->m_passes[0];
 	const auto& materialPass = basePass->getPass ();
@@ -1343,14 +1351,14 @@ void CImage::setup () {
 
 	if (texture != nullptr && !basePass->usesPointLights () && materialPass.textures.size () <= 1
 	    && materialPass.usertextures.empty ()
-	    && (texture->isVideo () || (!texture->isAnimated () && std::dynamic_pointer_cast<const CFBO> (texture) == nullptr))) {
+	    && (texture->isVideo () || (!texture->isAnimated () && std::dynamic_pointer_cast<const CFBO> (texture) == nullptr))
+	    && basePassCacheSafe (passDestinations)) {
 	    this->m_basePassCacheable = true;
 	}
     }
 
     this->m_initialized = true;
 }
-
 void CImage::setupPasses () {
     // do a pass on everything and setup proper inputs and values
     std::shared_ptr<const CFBO> drawTo = this->m_currentMainFBO;

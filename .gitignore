@@ -10,4 +10,3 @@ packaging/archlinux/*
 *-protocol.o
 *-protocol.c
 *-protocol.h
-AGENTS.md
