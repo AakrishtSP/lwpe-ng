@@ -266,3 +266,12 @@ void CTexture::update () const {
 
 // CTextures are always ready to be rendered at all times
 bool CTexture::isReady () const { return true; }
+
+bool CTexture::isVideo () const {
+    return this->m_player != nullptr || this->m_header->isVideoMp4
+	|| (this->m_header->flags & TextureFlags_Video) != 0;
+}
+
+uint64_t CTexture::getContentVersion () const {
+    return this->m_player != nullptr ? this->m_player->getFrameSerial () : 0;
+}

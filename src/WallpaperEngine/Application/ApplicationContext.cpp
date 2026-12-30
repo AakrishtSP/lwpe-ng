@@ -516,8 +516,8 @@ void ApplicationContext::loadSettingsFromArgv () {
 	.store_into (this->settings.render.maximumFPS);
 
     performanceGroup.add_argument ("--hwdec")
-	.help ("Selects the libmpv hardware decoder (auto, nvdec-copy, or no). Default: auto")
-	.choices ("auto", "nvdec-copy", "no")
+	.help ("Selects the libmpv hardware decoder (auto, nvdec-copy, vaapi, vaapi-copy, or no). Default: auto")
+	.choices ("auto", "nvdec-copy", "vaapi", "vaapi-copy", "no")
 	.store_into (this->settings.render.hwdec);
 
     performanceGroup.add_argument ("--no-fullscreen-pause")

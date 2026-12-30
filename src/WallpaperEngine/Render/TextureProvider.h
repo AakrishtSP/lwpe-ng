@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -101,5 +102,15 @@ public:
      * Allows the texture contents to be updated (for example, for video textures)
      */
     virtual void update () const = 0;
+
+    /**
+     * @return Whether this provider wraps a video texture
+     */
+    [[nodiscard]] virtual bool isVideo () const { return false; }
+
+    /**
+     * @return Monotonic content version for dynamic textures (video frames)
+     */
+    [[nodiscard]] virtual uint64_t getContentVersion () const { return 0; }
 };
 } // namespace WallpaperEngine::Render

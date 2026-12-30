@@ -7,6 +7,7 @@
 
 #include <GL/glew.h>
 #include <glm/vec4.hpp>
+#include <cstdint>
 #include <memory>
 #include <mpv/client.h>
 #include <mpv/render.h>
@@ -59,6 +60,8 @@ public:
      */
     void update () const override;
     bool isReady () const override;
+    [[nodiscard]] bool isVideo () const override;
+    [[nodiscard]] uint64_t getContentVersion () const override;
 
 private:
     /**

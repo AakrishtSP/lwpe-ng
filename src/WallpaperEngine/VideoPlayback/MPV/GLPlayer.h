@@ -6,6 +6,7 @@
 #include <GL/glew.h>
 #include <mpv/client.h>
 #include <mpv/render.h>
+#include <cstdint>
 #include <string>
 
 namespace WallpaperEngine::VideoPlayback::MPV {
@@ -53,6 +54,11 @@ public:
      */
     [[nodiscard]] bool hasFrame () const;
 
+    /**
+     * @return Monotonic counter incremented each time a decoded frame is rendered
+     */
+    [[nodiscard]] uint64_t getFrameSerial () const;
+
     int getWidth () const;
     int getHeight () const;
 
@@ -83,6 +89,13 @@ protected:
     uint32_t m_usageCount = 0;
     mutable bool m_hasFrame = false;
     mutable bool m_renderedFrame = false;
+    mutable uint64_t m_frameSerial = 0;
+    // Own wall-clock pacing for untimed texture videos so playback speed tracks the source fps
+    // regardless of the engine refresh rate (mpv with block_for_target_time=0 otherwise advances
+    // one frame per render call, playing 60 fps content at 144/165 fps).
+    mutable bool m_frameTimingInit = false;
+    mutable double m_videoFps = 0.0;
+    mutable double m_nextVideoFrameDue = 0.0;
 };
 
 using GLPlayerUniquePtr = std::unique_ptr<GLPlayer>;

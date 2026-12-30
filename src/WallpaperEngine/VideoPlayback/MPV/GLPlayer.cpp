@@ -6,6 +6,7 @@
 #include <mpv/stream_cb.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 
@@ -195,10 +196,12 @@ void GLPlayer::render () const {
 	double scale = 1.0;
 	const int outputWidth = this->getContext ().getOutput ().getFullWidth ();
 	const int outputHeight = this->getContext ().getOutput ().getFullHeight ();
-	if (outputWidth > 0 && outputHeight > 0 && width > 0 && height > 0) {
+	const int maxWidth = std::min (1920, outputWidth > 0 ? outputWidth : 1920);
+	const int maxHeight = std::min (1080, outputHeight > 0 ? outputHeight : 1080);
+	if (maxWidth > 0 && maxHeight > 0 && width > 0 && height > 0) {
 	    scale = std::min (
-		{ 1.0, static_cast<double> (outputWidth) / static_cast<double> (width),
-		  static_cast<double> (outputHeight) / static_cast<double> (height) }
+		{ 1.0, static_cast<double> (maxWidth) / static_cast<double> (width),
+		  static_cast<double> (maxHeight) / static_cast<double> (height) }
 	    );
 	}
 	this->m_renderWidth = std::max<int64_t> (1, static_cast<int64_t> (std::lround (width * scale)));
@@ -222,10 +225,11 @@ void GLPlayer::render () const {
 
     // no need to flip as it'll be handled by the wallpaper rendering code
     int flip_y = 0;
-    // The host loop is paced by the compositor's frame callbacks (vsync). Do not
-    // let libmpv block until the frame's target time: with several outputs each
-    // owning a player on one thread, that serialises every screen onto the
-    // video's frame grid and judders 24fps content on 60Hz outputs.
+
+    // The host loop is paced by the compositor's frame callbacks (vsync). Do not let libmpv
+    // block until the frame's target time: with several outputs each owning a player on one
+    // thread, that serialises every screen onto the slowest video's frame grid and judders
+    // 24fps content on 60Hz outputs.
     int block_for_target_time = 0;
 
     mpv_render_param params[]
@@ -236,23 +240,71 @@ void GLPlayer::render () const {
 
     // Remember whether mpv had a decoded frame ready for this render pass; --screenshot uses
     // this to avoid capturing a video wallpaper before its first frame made it into the FBO
-    const uint64_t updateFlags = mpv_render_context_update (this->m_renderContext);
-    const bool hasNewFrame = (updateFlags & MPV_RENDER_UPDATE_FRAME) != 0;
-    if (hasNewFrame) {
-	this->m_hasFrame = true;
-    }
+    uint64_t updateFlags = mpv_render_context_update (this->m_renderContext);
+    bool hasNewFrame = (updateFlags & MPV_RENDER_UPDATE_FRAME) != 0;
 
-    // The output texture already holds the last rendered frame. Re-rendering the same 4K frame
-    // every engine frame wastes a fullscreen video pass; only submit when mpv has a new one.
     if (!hasNewFrame && this->m_renderedFrame) {
 	return;
     }
 
+    if (this->m_untimed && hasNewFrame) {
+	if (this->m_videoFps <= 0.0) {
+	    double fps = 0.0;
+	    if (mpv_get_property (this->m_handle, "container-fps", MPV_FORMAT_DOUBLE, &fps) != 0
+		|| fps <= 1.0 || fps > 240.0) {
+		fps = 0.0;
+		if (mpv_get_property (this->m_handle, "estimated-vf-fps", MPV_FORMAT_DOUBLE, &fps) != 0
+		    || fps <= 1.0 || fps > 240.0) {
+		    fps = 60.0;
+		}
+	    }
+	    this->m_videoFps = fps;
+	}
+
+	const double period = 1.0 / this->m_videoFps;
+	const double now = std::chrono::duration<double> (std::chrono::steady_clock::now ().time_since_epoch ()).count ();
+
+	// First frame, or resuming after a stall: start pacing from now
+	if (!this->m_frameTimingInit || now - this->m_nextVideoFrameDue > 0.25) {
+	    this->m_nextVideoFrameDue = now;
+	    this->m_frameTimingInit = true;
+	}
+
+	// If the engine is slower than the video, drop queued frames so playback stays in real time
+	int skip_render = 1;
+	mpv_render_param skipParams[] { { MPV_RENDER_PARAM_SKIP_RENDERING, &skip_render },
+					{ MPV_RENDER_PARAM_INVALID, nullptr } };
+	for (int skipped = 0; skipped < 4 && now >= this->m_nextVideoFrameDue + period; ++skipped) {
+	    if (mpv_render_context_render (this->m_renderContext, skipParams) < 0) {
+		break;
+	    }
+	    this->m_nextVideoFrameDue += period;
+	    updateFlags = mpv_render_context_update (this->m_renderContext);
+	    hasNewFrame = (updateFlags & MPV_RENDER_UPDATE_FRAME) != 0;
+	    if (!hasNewFrame) {
+		break;
+	    }
+	}
+
+	// Not due yet: keep the frame queued and reuse the previous texture
+	if (!hasNewFrame || now + 0.001 < this->m_nextVideoFrameDue) {
+	    return;
+	}
+	this->m_nextVideoFrameDue += period;
+    }
+
+    if (hasNewFrame) {
+	this->m_hasFrame = true;
+    }
+
     mpv_render_context_render (this->m_renderContext, params);
     this->m_renderedFrame = true;
+    ++this->m_frameSerial;
 }
 
 bool GLPlayer::hasFrame () const { return this->m_hasFrame; }
+
+uint64_t GLPlayer::getFrameSerial () const { return this->m_frameSerial; }
 
 int GLPlayer::getWidth () const { return this->m_width; }
 int GLPlayer::getHeight () const { return this->m_height; }
@@ -304,7 +356,21 @@ void GLPlayer::init () {
     mpv_set_option_string (this->m_handle, "clipboard-backends", "vo");
     mpv_set_option_string (this->m_handle, "profile", "fast");
     mpv_set_option_string (this->m_handle, "untimed", this->m_untimed ? "yes" : "no");
-    {
+
+    std::string hwdec = this->getContext ().getApp ().getContext ().settings.render.hwdec;
+    if (hwdec == "auto") {
+	const char* renderer = reinterpret_cast<const char*> (glGetString (GL_RENDERER));
+	if (renderer != nullptr && (strstr (renderer, "AMD") != nullptr || strstr (renderer, "Radeon") != nullptr)) {
+	    // Keep decoding on the same AMD iGPU that is rendering the scene instead of waking
+	    // the NVIDIA dGPU through mpv's automatic nvdec selection. Zero-copy VAAPI avoids
+	    // downloading and re-uploading every 4K frame through the CPU.
+	    hwdec = "vaapi";
+	}
+    }
+
+    // Copy decoders benefit from scaling before upload; zero-copy VAAPI frames cannot pass
+    // through the software scale filter (mpv disables it) and are scaled by the render pass.
+    if (hwdec != "vaapi") {
 	const int outputWidth = this->getContext ().getOutput ().getFullWidth ();
 	const int outputHeight = this->getContext ().getOutput ().getFullHeight ();
 	const int maxWidth = std::min (1920, outputWidth > 0 ? outputWidth : 1920);
@@ -335,16 +401,20 @@ void GLPlayer::init () {
     }
 
     // ensure video is muted and plays in a loop
-    const auto& hwdec = this->getContext ().getApp ().getContext ().settings.render.hwdec;
     mpv_set_property_string (this->m_handle, "hwdec", hwdec.c_str ());
     mpv_set_property_string (this->m_handle, "loop", "inf");
     mpv_set_property (this->m_handle, "volume", MPV_FORMAT_DOUBLE, &this->m_volume);
 
     // initialize gl context for mpv
     mpv_opengl_init_params gl_init_params { get_proc_address, this };
-    mpv_render_param params[] { { MPV_RENDER_PARAM_API_TYPE, const_cast<char*> (MPV_RENDER_API_TYPE_OPENGL) },
-				{ MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params },
-				{ MPV_RENDER_PARAM_INVALID, nullptr } };
+    void* wlDisplay = this->getContext ().getDriver ().getWaylandDisplay ();
+    mpv_render_param params[4] { { MPV_RENDER_PARAM_API_TYPE, const_cast<char*> (MPV_RENDER_API_TYPE_OPENGL) },
+				 { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params },
+				 { MPV_RENDER_PARAM_WL_DISPLAY, wlDisplay },
+				 { MPV_RENDER_PARAM_INVALID, nullptr } };
+    if (wlDisplay == nullptr) {
+	params[2] = params[3];
+    }
 
     if (mpv_render_context_create (&this->m_renderContext, this->m_handle, params) < 0) {
 	sLog.exception ("Failed to initialize MPV's GL context");
@@ -404,6 +474,10 @@ void GLPlayer::stop () {
 
     this->m_renderedFrame = false;
     this->m_hasFrame = false;
+    this->m_frameSerial = 0;
+    this->m_frameTimingInit = false;
+    this->m_videoFps = 0.0;
+    this->m_nextVideoFrameDue = 0.0;
     this->m_renderWidth = 0;
     this->m_renderHeight = 0;
 }

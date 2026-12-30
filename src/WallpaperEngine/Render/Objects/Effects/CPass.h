@@ -47,6 +47,7 @@ public:
     void setModelViewProjectionMatrixInverse (const glm::mat4* projection);
     void setModelMatrix (const glm::mat4* model);
     [[nodiscard]] bool usesPointLights () const;
+    [[nodiscard]] bool hasUniformStateChanged () const;
     void setImageLightTransform (const glm::mat4& model);
     void setViewProjectionMatrix (const glm::mat4* viewProjection);
     void setBlendingMode (BlendingMode blendingmode);
@@ -73,6 +74,9 @@ public:
     void addUniform (const std::string& name, const glm::mat4* value);
 
 private:
+    class UniformEntry;
+    static bool getUniformBytes (const UniformEntry* value, const void*& data, size_t& bytes);
+
     struct TextureChainEntry {
 	std::shared_ptr<const TextureProvider> texture;
 	std::shared_ptr<TextureChainEntry> next;

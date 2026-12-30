@@ -54,6 +54,15 @@ public:
     void setPause (bool newState) override;
 
     /**
+     * Shared snapshot of the scene framebuffer used by particle refraction shaders.
+     * Valid for one top-level object render; subsequent particle systems reuse it instead of
+     * blitting the full scene framebuffer per particle draw.
+     */
+    void invalidateRefractSnapshot ();
+    void captureRefractSnapshot ();
+    [[nodiscard]] std::shared_ptr<CFBO> getRefractSnapshot ();
+
+    /**
      * @return Index of the object in the render order, or -1 when it is not part of the scene
      */
     [[nodiscard]] int getObjectRenderIndex (const CObject* object) const;
@@ -96,6 +105,8 @@ private:
     std::shared_ptr<const CFBO> _rt_8FrameBuffer = nullptr;
     std::shared_ptr<const CFBO> _rt_Bloom = nullptr;
     std::shared_ptr<const CFBO> _rt_shadowAtlas = nullptr;
+    std::shared_ptr<CFBO> m_refractSnapshot = nullptr;
+    bool m_refractSnapshotValid = false;
     int m_renderWidth = 0;
     int m_renderHeight = 0;
 };

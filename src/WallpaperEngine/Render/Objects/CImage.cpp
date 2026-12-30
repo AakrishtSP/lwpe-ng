@@ -1332,6 +1332,21 @@ void CImage::setup () {
     CRenderable::setup ();
 
     this->setupPasses ();
+
+    // Cache the base material pass for images with effects when the base pass only samples its
+    // own texture and has no dynamic inputs (video frame changes invalidate via content version).
+    if (!this->m_hasPuppetMesh && this->m_passes.size () >= 2 && !this->getImage ().effects.empty ()) {
+	const auto* basePass = this->m_passes[0];
+	const auto& materialPass = basePass->getPass ();
+	const auto texture = this->getTexture ();
+
+	if (texture != nullptr && !basePass->usesPointLights () && materialPass.textures.size () <= 1
+	    && materialPass.usertextures.empty ()
+	    && (texture->isVideo () || (!texture->isAnimated () && std::dynamic_pointer_cast<const CFBO> (texture) == nullptr))) {
+	    this->m_basePassCacheable = true;
+	}
+    }
+
     this->m_initialized = true;
 }
 
@@ -1518,11 +1533,26 @@ void CImage::render () {
     glPushDebugGroup (GL_DEBUG_SOURCE_APPLICATION, 0, -1, str.c_str ());
 #endif /* DEBUG */
 
+    bool skipBasePass = false;
+    if (this->m_basePassCacheable && this->m_basePassCached && this->m_passes[0] != nullptr) {
+	const auto texture = this->getTexture ();
+	const uint64_t version = texture != nullptr ? texture->getContentVersion () : 0;
+
+	const bool changed = this->m_passes[0]->hasUniformStateChanged ();
+	if (version == this->m_cachedBaseTextureVersion && !changed) {
+	    skipBasePass = true;
+	}
+    }
+
     auto cur = this->m_passes.begin ();
 
     for (const auto end = this->m_passes.end (); cur != end; ++cur) {
 	if (std::next (cur) == end) {
 	    glColorMask (true, true, true, false);
+	}
+
+	if (skipBasePass && cur == this->m_passes.begin ()) {
+	    continue;
 	}
 
         auto* pass = *cur;
@@ -1546,6 +1576,12 @@ void CImage::render () {
             pass->setImageLightTransform (model);
         }
         pass->render ();
+
+	if (this->m_basePassCacheable && pass == this->m_passes[0]) {
+	    this->m_basePassCached = true;
+	    const auto texture = this->getTexture ();
+	    this->m_cachedBaseTextureVersion = texture != nullptr ? texture->getContentVersion () : 0;
+	}
     }
 
 #if !NDEBUG

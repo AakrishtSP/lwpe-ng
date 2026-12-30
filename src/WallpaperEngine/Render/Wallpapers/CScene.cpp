@@ -428,6 +428,40 @@ Scripting::ScriptableObject* CScene::createScriptedLayer (const std::string& mod
     }
 }
 
+void CScene::invalidateRefractSnapshot () { this->m_refractSnapshotValid = false; }
+
+std::shared_ptr<CFBO> CScene::getRefractSnapshot () {
+    const auto sceneFBO = this->getFBO ();
+    const float w = sceneFBO->getRealWidth ();
+    const float h = sceneFBO->getRealHeight ();
+
+    if (!this->m_refractSnapshot || this->m_refractSnapshot->getRealWidth () != w
+	|| this->m_refractSnapshot->getRealHeight () != h) {
+	this->m_refractSnapshot = this->create (
+	    "_rt_LweRefractSnapshot", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0f, { w, h }, { w, h }
+	);
+	this->m_refractSnapshotValid = false;
+    }
+
+    return this->m_refractSnapshot;
+}
+
+void CScene::captureRefractSnapshot () {
+    const auto snapshot = this->getRefractSnapshot ();
+
+    if (this->m_refractSnapshotValid) {
+	return;
+    }
+
+    const auto sceneFBO = this->getFBO ();
+    const GLint w = static_cast<GLint> (sceneFBO->getRealWidth ());
+    const GLint h = static_cast<GLint> (sceneFBO->getRealHeight ());
+    glBindFramebuffer (GL_READ_FRAMEBUFFER, sceneFBO->getFramebuffer ());
+    glBindFramebuffer (GL_DRAW_FRAMEBUFFER, snapshot->getFramebuffer ());
+    glBlitFramebuffer (0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    this->m_refractSnapshotValid = true;
+}
+
 void CScene::renderFrame (const glm::ivec4& viewport) {
     // ensure the virtual mouse position is up to date
     this->updateMouse (viewport);
@@ -490,6 +524,7 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	    continue;
 	}
 
+	this->invalidateRefractSnapshot ();
 	cur->render ();
     }
 }

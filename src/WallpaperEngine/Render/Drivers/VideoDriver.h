@@ -68,6 +68,10 @@ public:
      */
     [[nodiscard]] virtual void* getProcAddress (const char* name) const = 0;
     /**
+     * @return Native wl_display pointer for hardware decoder interop, or nullptr on non-Wayland drivers
+     */
+    [[nodiscard]] virtual void* getWaylandDisplay () const { return nullptr; }
+    /**
      * Process events on the driver and renders a frame
      */
     virtual void dispatchEventQueue () = 0;

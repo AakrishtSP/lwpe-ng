@@ -177,6 +177,10 @@ private:
     glm::uvec2 m_cachedTextureSize = {};
     bool m_geometryBuffersInitialized = false;
     glm::vec2 m_lastGeometryBufferSize = {};
+    // Cache of the image's own material render (before effects) while its inputs are unchanged
+    bool m_basePassCacheable = false;
+    bool m_basePassCached = false;
+    uint64_t m_cachedBaseTextureVersion = 0;
 
     bool m_initialized = false;
 

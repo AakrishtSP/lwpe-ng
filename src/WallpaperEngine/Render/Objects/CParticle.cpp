@@ -1943,18 +1943,12 @@ void CParticle::setupPass () {
     // Create the FBO provider for CPass
     m_passFBOProvider = std::make_shared<FBOProvider> (this);
 
-    // For REFRACT: create a copy FBO that shadows _rt_FullFrameBuffer.
-    // The REFRACT shader reads g_Texture3 (= _rt_FullFrameBuffer) while we render TO the scene FBO.
-    // Reading from the same FBO being rendered to is undefined behavior in OpenGL, causing
-    // black reads on NVIDIA. By placing a copy FBO with the same name in our FBOProvider,
-    // CPass resolves g_Texture3 to the copy instead. We blit the scene content before each render.
+    // For REFRACT: point g_Texture3 at a shared scene snapshot instead of the scene FBO itself
+    // (sampling the bound draw target is undefined and forces driver synchronization). All
+    // particle systems under the same scene object reuse one snapshot captured per object.
     if (m_hasRefract) {
-	auto sceneFBO = getScene ().getFBO ();
-	float w = static_cast<float> (sceneFBO->getRealWidth ());
-	float h = static_cast<float> (sceneFBO->getRealHeight ());
-	m_refractFBO = m_passFBOProvider->create (
-	    "_rt_FullFrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0f, { w, h }, { w, h }
-	);
+	m_passBinds.emplace (3, "_rt_LweRefractSnapshot");
+	m_refractFBO = getScene ().getRefractSnapshot ();
     }
 
     // Create CPass with the WP particle shader
@@ -2351,16 +2345,9 @@ void CParticle::drawSpriteBatch (bool recomputeMatrices) {
 	updateMatrices ();
     }
 
-    // For REFRACT: blit current scene content into the copy FBO before rendering.
-    // This gives the shader a snapshot of what's behind the particles for refraction,
-    // without a feedback loop (rendering to scene FBO while reading from copy FBO).
-    if (m_hasRefract && m_refractFBO) {
-	auto sceneFBO = getScene ().getFBO ();
-	GLint w = static_cast<GLint> (sceneFBO->getRealWidth ());
-	GLint h = static_cast<GLint> (sceneFBO->getRealHeight ());
-	glBindFramebuffer (GL_READ_FRAMEBUFFER, sceneFBO->getFramebuffer ());
-	glBindFramebuffer (GL_DRAW_FRAMEBUFFER, m_refractFBO->getFramebuffer ());
-	glBlitFramebuffer (0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    // For REFRACT: snapshot the scene once per object render (shared by all particle systems).
+    if (m_hasRefract) {
+	getScene ().captureRefractSnapshot ();
     }
 
     // The shader's ComputeParticleTrailTangents produces a right vector with a Z component
@@ -2712,14 +2699,9 @@ void CParticle::drawRopeBuffers (uint32_t vertexIndex, uint32_t indexOffset) {
     // Update matrices and uniform data
     updateMatrices ();
 
-    // For REFRACT: blit current scene content into the copy FBO before rendering
-    if (m_hasRefract && m_refractFBO) {
-	auto sceneFBO = getScene ().getFBO ();
-	GLint w = static_cast<GLint> (sceneFBO->getRealWidth ());
-	GLint h = static_cast<GLint> (sceneFBO->getRealHeight ());
-	glBindFramebuffer (GL_READ_FRAMEBUFFER, sceneFBO->getFramebuffer ());
-	glBindFramebuffer (GL_DRAW_FRAMEBUFFER, m_refractFBO->getFramebuffer ());
-	glBlitFramebuffer (0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    // For REFRACT: snapshot the scene once per object render (shared by all particle systems).
+    if (m_hasRefract) {
+	getScene ().captureRefractSnapshot ();
     }
 
     glEnable (GL_DEPTH_CLAMP);

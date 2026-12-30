@@ -436,49 +436,73 @@ void CPass::uploadPointLights () const {
     }
 }
 
+bool CPass::getUniformBytes (const UniformEntry* value, const void*& data, size_t& bytes) {
+    data = nullptr;
+    bytes = 0;
+    switch (value->type) {
+	case Double:
+	    data = value->value;
+	    bytes = static_cast<size_t> (value->count) * sizeof (double);
+	    break;
+	case Float:
+	    data = value->value;
+	    bytes = static_cast<size_t> (value->count) * sizeof (float);
+	    break;
+	case Integer:
+	    data = value->value;
+	    bytes = static_cast<size_t> (value->count) * sizeof (int);
+	    break;
+	case Vector4:
+	    data = value->value;
+	    bytes = sizeof (glm::vec4);
+	    break;
+	case Vector3:
+	    data = value->value;
+	    bytes = sizeof (glm::vec3);
+	    break;
+	case Vector2:
+	    data = value->value;
+	    bytes = sizeof (glm::vec2);
+	    break;
+	case Matrix4:
+	    data = value->value;
+	    bytes = sizeof (glm::mat4);
+	    break;
+	case Matrix3:
+	    data = value->value;
+	    bytes = sizeof (glm::mat3);
+	    break;
+    }
+    return data != nullptr && bytes != 0;
+}
+
+bool CPass::hasUniformStateChanged () const {
+    for (const auto& value : this->m_uniforms | std::views::values) {
+	if (value->id < 0) {
+	    continue;
+	}
+
+	const void* data = nullptr;
+	size_t bytes = 0;
+	if (!getUniformBytes (value, data, bytes)) {
+	    continue;
+	}
+
+	if (!value->hasUploadedValue || value->uploadedValue.size () != bytes
+	    || std::memcmp (value->uploadedValue.data (), data, bytes) != 0) {
+	    return true;
+	}
+    }
+    return false;
+}
+
 void CPass::setupRenderUniforms () {
     this->uploadPointLights ();
     // add uniforms
     for (const auto& value : this->m_uniforms | std::views::values) {
 	const void* data = nullptr;
 	size_t bytes = 0;
-
-	switch (value->type) {
-	    case Double:
-		data = value->value;
-		bytes = static_cast<size_t> (value->count) * sizeof (double);
-		break;
-	    case Float:
-		data = value->value;
-		bytes = static_cast<size_t> (value->count) * sizeof (float);
-		break;
-	    case Integer:
-		data = value->value;
-		bytes = static_cast<size_t> (value->count) * sizeof (int);
-		break;
-	    case Vector4:
-		data = value->value;
-		bytes = sizeof (glm::vec4);
-		break;
-	    case Vector3:
-		data = value->value;
-		bytes = sizeof (glm::vec3);
-		break;
-	    case Vector2:
-		data = value->value;
-		bytes = sizeof (glm::vec2);
-		break;
-	    case Matrix4:
-		data = value->value;
-		bytes = sizeof (glm::mat4);
-		break;
-	    case Matrix3:
-		data = value->value;
-		bytes = sizeof (glm::mat3);
-		break;
-	}
-
-	if (data == nullptr || bytes == 0) {
+	if (!getUniformBytes (value, data, bytes)) {
 	    continue;
 	}
 

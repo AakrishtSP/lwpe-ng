@@ -312,6 +312,29 @@ void CWallpaper::render (
 
     glViewport (drawViewport.x, drawViewport.y, drawViewport.z, drawViewport.w);
 
+    // Straight fullscreen copy: a framebuffer blit avoids a shader pass over every pixel
+    const bool fullTextureCopy = !this->m_spanInfo.has_value () && drawViewport == viewport
+	&& ustart == 0.0f && uend == 1.0f
+	&& ((vstart == 0.0f && vend == 1.0f) || (vstart == 1.0f && vend == 0.0f));
+    if (fullTextureCopy && this->m_sceneFBO != nullptr) {
+	const GLint sw = static_cast<GLint> (this->m_sceneFBO->getRealWidth ());
+	const GLint sh = static_cast<GLint> (this->m_sceneFBO->getRealHeight ());
+	// Match the shader copy's UV orientation: renderVFlip()=true (Wayland) sets vstart=0/vend=1,
+	// which displays the FBO bottom row at the top of the output.
+	const bool flipY = vstart == 0.0f && vend == 1.0f;
+	glBindFramebuffer (GL_READ_FRAMEBUFFER, this->m_sceneFBO->getFramebuffer ());
+	glBindFramebuffer (GL_DRAW_FRAMEBUFFER, this->m_destFramebuffer);
+	glBlitFramebuffer (
+	    0, flipY ? sh : 0, sw, flipY ? 0 : sh, drawViewport.x, drawViewport.y, drawViewport.x + drawViewport.z,
+	    drawViewport.y + drawViewport.w, GL_COLOR_BUFFER_BIT, GL_NEAREST
+	);
+	glBindFramebuffer (GL_FRAMEBUFFER, this->m_destFramebuffer);
+#if !NDEBUG
+	glPopDebugGroup ();
+#endif /* !NDEBUG */
+	return;
+    }
+
     glBindVertexArray (this->m_vaoBuffer);
 
     glDisable (GL_BLEND);

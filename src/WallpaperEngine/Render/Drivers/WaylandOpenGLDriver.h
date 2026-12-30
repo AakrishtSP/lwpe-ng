@@ -91,6 +91,7 @@ public:
 
     [[nodiscard]] SEGLContext* getEGLContext ();
     [[nodiscard]] WaylandContext* getWaylandContext ();
+    [[nodiscard]] void* getWaylandDisplay () const override;
 
     /** List of available screens */
     std::vector<Output::WaylandOutputViewport*> m_screens = {};

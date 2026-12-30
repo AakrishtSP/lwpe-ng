@@ -208,13 +208,13 @@ void WaylandOpenGLDriver::initEGL () {
     EGLint matchedConfigs = 0;
     const EGLint BASE_CONFIG_ATTRIBUTES[] = {
 	EGL_SURFACE_TYPE,    EGL_WINDOW_BIT, EGL_RED_SIZE, 1,   EGL_GREEN_SIZE, 1,   EGL_BLUE_SIZE, 1,
-	EGL_SAMPLES,         4,              EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_NONE,
+	EGL_SAMPLES,         0,              EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_NONE,
     };
     // Frame pacing is done with wl_surface_frame callbacks, so pick a config that can turn
     // off EGL's own vsync interval; fall back to a config without the constraint if needed.
     const EGLint SWAP_CONFIG_ATTRIBUTES[] = {
 	EGL_SURFACE_TYPE,    EGL_WINDOW_BIT, EGL_RED_SIZE, 1,   EGL_GREEN_SIZE, 1,   EGL_BLUE_SIZE, 1,
-	EGL_SAMPLES,         4,              EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_MIN_SWAP_INTERVAL, 0, EGL_NONE,
+	EGL_SAMPLES,         0,              EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_MIN_SWAP_INTERVAL, 0, EGL_NONE,
     };
 
     if (!eglChooseConfig (m_eglContext.display, SWAP_CONFIG_ATTRIBUTES, &m_eglContext.config, 1, &matchedConfigs)
@@ -684,6 +684,8 @@ void* WaylandOpenGLDriver::getProcAddress (const char* name) const {
 }
 
 WaylandOpenGLDriver::WaylandContext* WaylandOpenGLDriver::getWaylandContext () { return &this->m_waylandContext; }
+
+void* WaylandOpenGLDriver::getWaylandDisplay () const { return this->m_waylandContext.display; }
 
 Output::WaylandOutputViewport* WaylandOpenGLDriver::surfaceToViewport (const wl_surface* surface) const {
     // events for a surface we already destroyed arrive with a null surface
