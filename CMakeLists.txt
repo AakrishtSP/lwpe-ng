@@ -606,6 +606,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/ScriptValue.cpp
         src/WallpaperEngine/Testing/Cases/TextLayout.cpp
         src/WallpaperEngine/Testing/Cases/CompositeSize.cpp
+        src/WallpaperEngine/Testing/Cases/PuppetUv.cpp
+        src/WallpaperEngine/Testing/Cases/ParticleOverride.cpp
         src/WallpaperEngine/Testing/Cases/VectorBuilder.cpp)
 endif()
 

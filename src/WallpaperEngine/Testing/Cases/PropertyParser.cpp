@@ -57,3 +57,42 @@ TEST_CASE ("Malformed hex colors throw") {
     CHECK_THROWS (ColorBuilder::parse ("#gg0000"));
     CHECK_THROWS (ColorBuilder::parse ("#ff00zz"));
 }
+
+TEST_CASE ("Text input properties dump their real value and accept updates") {
+    const JSON propertyData = {
+	{ "type", "textinput" },
+	{ "text", "Custom text" },
+	{ "value", "hello world" },
+    };
+
+    const auto property = PropertyParser::parse (propertyData, "custom");
+    REQUIRE (property != nullptr);
+    CHECK (property->dump ().find ("custom - textinput") != std::string::npos);
+    CHECK (property->dump ().find ("Value: hello world") != std::string::npos);
+
+    property->update (std::string ("changed"), DynamicValue::UpdateSource::User);
+    CHECK (property->getString () == "changed");
+    CHECK (property->dump ().find ("Value: changed") != std::string::npos);
+}
+
+TEST_CASE ("Boolean and combo properties accept command-line style values") {
+    const JSON boolData = { { "type", "bool" }, { "text", "Enabled" }, { "value", true } };
+    const auto boolProperty = PropertyParser::parse (boolData, "enabled");
+    REQUIRE (boolProperty != nullptr);
+    boolProperty->update (std::string ("false"), DynamicValue::UpdateSource::User);
+    CHECK_FALSE (boolProperty->getBool ());
+    boolProperty->update (std::string ("1"), DynamicValue::UpdateSource::User);
+    CHECK (boolProperty->getBool ());
+
+    const JSON comboData = {
+	{ "type", "combo" },
+	{ "text", "Format" },
+	{ "value", "1" },
+	{ "options",
+	  JSON::array ({ JSON { { "value", "0" }, { "label", "A" } }, JSON { { "value", "1" }, { "label", "B" } } }) },
+    };
+    const auto comboProperty = PropertyParser::parse (comboData, "format");
+    REQUIRE (comboProperty != nullptr);
+    comboProperty->update (std::string ("0"), DynamicValue::UpdateSource::User);
+    CHECK (comboProperty->getString () == "0");
+}

@@ -1,6 +1,7 @@
 #include "CImage.h"
 #include "BasePassCache.h"
 #include "CompositeSize.h"
+#include "PuppetUv.h"
 
 #include "CRenderable.h"
 
@@ -476,6 +477,16 @@ bool CImage::loadPuppetMesh (const glm::vec2& size) {
 	std::vector<GLfloat> texcoords;
 	std::vector<GLushort> indices;
 
+	// Puppet UVs are normalized to the real texture content, not the padded GL texture dimensions.
+	float uvScaleX = 1.0f;
+	float uvScaleY = 1.0f;
+	if (const auto texture = this->getTexture ();
+	    texture != nullptr && !texture->isAnimated () && texture->getTextureWidth (0) > 0
+	    && texture->getTextureHeight (0) > 0) {
+	    uvScaleX = puppetUvScale (texture->getRealWidth (), texture->getTextureWidth (0));
+	    uvScaleY = puppetUvScale (texture->getRealHeight (), texture->getTextureHeight (0));
+	}
+
 	this->m_puppetRawPositions.clear ();
 	this->m_puppetRawPositions.reserve (vertexCount * 3);
 	this->m_puppetVertexBones.clear ();
@@ -510,8 +521,8 @@ bool CImage::loadPuppetMesh (const glm::vec2& size) {
 	    this->m_puppetRawPositions.push_back (z);
 	    this->m_puppetVertexBones.push_back (bones);
 	    this->m_puppetVertexWeights.push_back (weights);
-	    texcoords.push_back (u);
-	    texcoords.push_back (v);
+	    texcoords.push_back (u * uvScaleX);
+	    texcoords.push_back (v * uvScaleY);
 	}
 
 	reader.base ().seekg (static_cast<std::streamoff> (indicesOffset), std::ios::beg);

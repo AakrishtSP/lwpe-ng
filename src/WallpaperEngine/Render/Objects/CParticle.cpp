@@ -1,4 +1,5 @@
 #include "CParticle.h"
+#include "ParticleOverride.h"
 
 #include "WallpaperEngine/Data/Model/Property.h"
 #include "WallpaperEngine/Data/Parsers/ObjectParser.h"
@@ -222,6 +223,7 @@ void CParticle::setupChildren () {
 	    { "scale", vec3String (m_particle.scale->value->getVec3 ()) },
 	    { "angles", vec3String (m_particle.angles->value->getVec3 ()) },
 	    { "particle", child.particleFile },
+	    { "instanceoverride", particleInstanceOverrideJson (m_particle.instanceOverride) },
 	};
 
 	auto parsed = WallpaperEngine::Data::Parsers::ObjectParser::parse (childObject, project);
