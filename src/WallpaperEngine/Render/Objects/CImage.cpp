@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iomanip>
 #include <iterator>
 #include <optional>
 #include <sstream>
@@ -36,6 +37,88 @@ using namespace WallpaperEngine::Data::Builders;
 using namespace WallpaperEngine::Data::Utils;
 
 namespace {
+struct FusableShake {
+    const ImageEffect* effect = nullptr;
+    std::string flowTexture;
+    std::string timeTexture;
+    float speed = 1.0f;
+    float strength = 0.1f;
+    float frictionX = 1.0f;
+    float frictionY = 1.0f;
+    float boundsX = 0.0f;
+    float boundsY = 1.0f;
+};
+
+float shakeConstant (const ImageEffectPassOverride& override, const char* name, float fallback) {
+    const auto it = override.constants.find (name);
+    if (it == override.constants.end () || it->second == nullptr || it->second->value == nullptr) {
+	return fallback;
+    }
+    try {
+	return it->second->value->getFloat ();
+    } catch (const std::exception&) {
+	return fallback;
+    }
+}
+
+glm::vec2 shakeVec2 (const ImageEffectPassOverride& override, const char* name, const glm::vec2& fallback) {
+    const auto it = override.constants.find (name);
+    if (it == override.constants.end () || it->second == nullptr || it->second->value == nullptr) {
+	return fallback;
+    }
+    try {
+	return it->second->value->getVec2 ();
+    } catch (const std::exception&) {
+	return fallback;
+    }
+}
+
+bool extractFusableShake (const ImageEffect& effect, FusableShake& out) {
+    if (effect.effect == nullptr || !effect.effect->fbos.empty () || effect.effect->passes.size () != 1
+	|| effect.passOverrides.size () != 1 || effect.passOverrides.front () == nullptr) {
+	return false;
+    }
+    const auto* effectPass = effect.effect->passes.front ().get ();
+    if (effectPass == nullptr || !effectPass->material.has_value () || effectPass->target.has_value ()
+	|| !effectPass->binds.empty () || effectPass->material.value ()->passes.size () != 1) {
+	return false;
+    }
+    const auto* materialPass = effectPass->material.value ()->passes.front ().get ();
+    if (materialPass == nullptr || materialPass->shader != "effects/shake" || !materialPass->combos.empty ()
+	|| !materialPass->constants.empty () || !materialPass->textures.empty ()
+	|| !materialPass->usertextures.empty ()) {
+	return false;
+    }
+    const auto& override = *effect.passOverrides.front ();
+    if (!override.combos.empty () || !override.usertextures.empty () || override.shaderOverride.has_value ()) {
+	return false;
+    }
+    const auto flow = override.textures.find (1);
+    if (flow == override.textures.end () || flow->second.empty ()) {
+	return false;
+    }
+    for (const auto& [index, _] : override.textures) {
+	if (index != 1 && index != 2) {
+	    return false;
+	}
+    }
+    out = FusableShake {};
+    out.effect = &effect;
+    out.flowTexture = flow->second;
+    if (const auto timeIt = override.textures.find (2); timeIt != override.textures.end ()) {
+	out.timeTexture = timeIt->second;
+    }
+    out.speed = shakeConstant (override, "speed", out.speed);
+    out.strength = shakeConstant (override, "strength", out.strength);
+    const auto friction = shakeVec2 (override, "friction", { out.frictionX, out.frictionY });
+    out.frictionX = friction.x;
+    out.frictionY = friction.y;
+    const auto bounds = shakeVec2 (override, "bounds", { out.boundsX, out.boundsY });
+    out.boundsX = bounds.x;
+    out.boundsY = bounds.y;
+    return out.boundsY > out.boundsX && out.frictionX > 0.0f && out.frictionY > 0.0f;
+}
+
 bool isMagentaNeonTint (const glm::vec3& color) { return color.r > 0.55f && color.g < 0.25f && color.b > 0.45f; }
 
 std::optional<glm::vec3> findMagentaCompositeTint (const Image& image, const std::vector<int>& skippedEffectIds) {
@@ -218,12 +301,21 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     nameA << "_rt_imageLayerComposite_" << this->getImage ().id << "_a";
     nameB << "_rt_imageLayerComposite_" << this->getImage ().id << "_b";
 
+    // Puppet effects are rendered in the source texture's UV space (masks are painted on the
+    // source atlas, not on the warped canvas), then the mesh samples the processed texture.
+    const bool puppetTextureSpacePredicted = this->m_hasPuppetMesh && this->getTexture () != nullptr
+	&& !this->getTexture ()->isAnimated () && !this->getImage ().effects.empty ()
+	&& this->getImage ().colorBlendMode->value->getInt () == 0;
+    if (puppetTextureSpacePredicted) {
+	this->m_puppetTextureSize = { static_cast<float> (this->getTexture ()->getRealWidth ()),
+				      static_cast<float> (this->getTexture ()->getRealHeight ()) };
+    }
     // Composite at the rendered pixel density (the scene renders at the output resolution; the
     // authored image size is in scene units, which can be thousands of pixels larger)
     const auto& camera = scene.getCamera ();
     const glm::vec2 compositeSize = computeImageCompositeSize (
-	size, scale, scene.getRenderWidth (), scene.getRenderHeight (), camera.getVisibleWidth (),
-	camera.getVisibleHeight ()
+	puppetTextureSpacePredicted ? this->m_puppetTextureSize : size, scale, scene.getRenderWidth (),
+	scene.getRenderHeight (), camera.getVisibleWidth (), camera.getVisibleHeight ()
     );
     this->m_compositeSize = compositeSize;
 
@@ -379,6 +471,9 @@ CImage::~CImage () {
     if (this->m_puppetTexCoord != GL_NONE) {
 	glDeleteBuffers (1, &this->m_puppetTexCoord);
     }
+    if (this->m_puppetWarpTexCoord != GL_NONE) {
+	glDeleteBuffers (1, &this->m_puppetWarpTexCoord);
+    }
     if (this->m_puppetIndices != GL_NONE) {
 	glDeleteBuffers (1, &this->m_puppetIndices);
     }
@@ -475,14 +570,14 @@ bool CImage::loadPuppetMesh (const glm::vec2& size) {
 	const size_t indicesOffset = verticesOffset + meshBlock->vertexBytes + sizeof (uint32_t);
 	const size_t indexCount = meshBlock->indexBytes / sizeof (uint16_t);
 	std::vector<GLfloat> texcoords;
+	std::vector<GLfloat> warpTexcoords;
 	std::vector<GLushort> indices;
 
 	// Puppet UVs are normalized to the real texture content, not the padded GL texture dimensions.
 	float uvScaleX = 1.0f;
 	float uvScaleY = 1.0f;
-	if (const auto texture = this->getTexture ();
-	    texture != nullptr && !texture->isAnimated () && texture->getTextureWidth (0) > 0
-	    && texture->getTextureHeight (0) > 0) {
+	if (const auto texture = this->getTexture (); texture != nullptr && !texture->isAnimated ()
+	    && texture->getTextureWidth (0) > 0 && texture->getTextureHeight (0) > 0) {
 	    uvScaleX = puppetUvScale (texture->getRealWidth (), texture->getTextureWidth (0));
 	    uvScaleY = puppetUvScale (texture->getRealHeight (), texture->getTextureHeight (0));
 	}
@@ -523,6 +618,8 @@ bool CImage::loadPuppetMesh (const glm::vec2& size) {
 	    this->m_puppetVertexWeights.push_back (weights);
 	    texcoords.push_back (u * uvScaleX);
 	    texcoords.push_back (v * uvScaleY);
+	    warpTexcoords.push_back (u);
+	    warpTexcoords.push_back (v);
 	}
 
 	reader.base ().seekg (static_cast<std::streamoff> (indicesOffset), std::ios::beg);
@@ -549,6 +646,10 @@ bool CImage::loadPuppetMesh (const glm::vec2& size) {
 	glGenBuffers (1, &this->m_puppetTexCoord);
 	glBindBuffer (GL_ARRAY_BUFFER, this->m_puppetTexCoord);
 	glBufferData (GL_ARRAY_BUFFER, texcoords.size () * sizeof (GLfloat), texcoords.data (), GL_STATIC_DRAW);
+
+	glGenBuffers (1, &this->m_puppetWarpTexCoord);
+	glBindBuffer (GL_ARRAY_BUFFER, this->m_puppetWarpTexCoord);
+	glBufferData (GL_ARRAY_BUFFER, warpTexcoords.size () * sizeof (GLfloat), warpTexcoords.data (), GL_STATIC_DRAW);
 
 	glGenBuffers (1, &this->m_puppetIndices);
 	glBindBuffer (GL_ELEMENT_ARRAY_BUFFER, this->m_puppetIndices);
@@ -1114,7 +1215,10 @@ void CImage::setupPuppetGeometryCallback (Effects::CPass* pass) const {
 
 	    if (texCoord >= 0) {
 		glEnableVertexAttribArray (texCoord);
-		glBindBuffer (GL_ARRAY_BUFFER, this->m_puppetTexCoord);
+		glBindBuffer (
+		    GL_ARRAY_BUFFER,
+		    pass == this->m_puppetWarpPass ? this->m_puppetWarpTexCoord : this->m_puppetTexCoord
+		);
 		glVertexAttribPointer (texCoord, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
 	    }
 	},
@@ -1189,41 +1293,40 @@ void CImage::setup () {
 
     const auto& debug = this->getScene ().getContext ().getApp ().getContext ().settings.render.debug;
 
+    // Texture-space puppet effects overwrite transparent atlas pixels too; zero their hidden RGB
+    // so compressed/zero framebuffer memory stays compressible through the effect chain.
+    const bool zeroPuppetTransparentRgb = this->m_hasPuppetMesh && this->getTexture () != nullptr
+	&& !this->getTexture ()->isAnimated () && !this->getImage ().effects.empty ()
+	&& this->getImage ().colorBlendMode->value->getInt () == 0;
+
     // copy pass to the composite layer
     for (const auto& cur : this->getImage ().model->material->passes) {
-	this->m_passes.push_back (
-	    new CPass (*this, std::make_shared<FBOProvider> (this), *cur, std::nullopt, std::nullopt, std::nullopt)
-	);
+	this->m_passes.push_back (new CPass (
+	    *this, std::make_shared<FBOProvider> (this), *cur, std::nullopt, std::nullopt, std::nullopt,
+	    zeroPuppetTransparentRgb
+	));
     }
 
     // prepare the passes list
     if (!debug.baseOnly && !this->getImage ().effects.empty ()) {
-	// generate the effects used by this material
-	for (const auto& cur : this->m_image.effects) {
-	    if (std::find (debug.skipEffects.begin (), debug.skipEffects.end (), static_cast<int> (cur->id))
-		!= debug.skipEffects.end ()) {
-		continue;
-	    }
+	GLint maxTextureUnits = 0;
+	glGetIntegerv (GL_MAX_TEXTURE_IMAGE_UNITS, &maxTextureUnits);
+	// Keep the fused shader well under the per-stage sampler limit while covering long shake chains.
+	const int maxFusedShakeTextures = std::max (0, std::min (23, static_cast<int> (maxTextureUnits) - 1));
+	int fusedShakeSerial = 0;
 
-	    // do not add non-visible effects, this might need some adjustements tho as some effects might not be
-	    // visible but affect the output of the image...
-	    if (!cur->visible->value->getBool ()) {
-		continue;
-	    }
-
+	auto emitEffect = [&] (const ImageEffect& effect) {
 	    const auto fboProvider = std::make_shared<FBOProvider> (this);
 
 	    // create all the fbos for this effect
-	    for (const auto& fbo : cur->effect->fbos) {
+	    for (const auto& fbo : effect.effect->fbos) {
 		fboProvider->create (*fbo, this->m_texture->getFlags (), this->m_compositeSize);
 	    }
 
-	    // TODO: MAKE USE OF ZIP OPERATOR IN BOOST? WAY OVERKILL JUST FOR THIS...
-
-	    auto curEffect = cur->effect->passes.begin ();
-	    auto endEffect = cur->effect->passes.end ();
-	    auto curOverride = cur->passOverrides.begin ();
-	    auto endOverride = cur->passOverrides.end ();
+	    auto curEffect = effect.effect->passes.begin ();
+	    auto endEffect = effect.effect->passes.end ();
+	    auto curOverride = effect.passOverrides.begin ();
+	    auto endOverride = effect.passOverrides.end ();
 
 	    for (; curEffect != endEffect; ++curEffect) {
 		if (!(*curEffect)->material.has_value ()) {
@@ -1282,7 +1385,168 @@ void CImage::setup () {
 		    }
 		}
 	    }
+	};
+
+	auto emitFusedShakes = [&] (const std::vector<FusableShake>& run) {
+	    if (run.size () < 2 || maxFusedShakeTextures <= 0) {
+		for (const auto& shake : run) {
+		    emitEffect (*shake.effect);
+		}
+		return;
+	    }
+
+	    size_t pos = 0;
+	    while (pos < run.size ()) {
+		std::map<std::string, int> textureIndex;
+		std::vector<FusableShake> batch;
+		size_t next = pos;
+		for (; next < run.size (); ++next) {
+		    const auto& shake = run[next];
+		    int added = 0;
+		    if (!textureIndex.contains (shake.flowTexture)) {
+			++added;
+		    }
+		    if (!shake.timeTexture.empty () && !textureIndex.contains (shake.timeTexture)) {
+			++added;
+		    }
+		    if (static_cast<int> (textureIndex.size ()) + added > maxFusedShakeTextures) {
+			break;
+		    }
+		    textureIndex.emplace (shake.flowTexture, 0);
+		    if (!shake.timeTexture.empty ()) {
+			textureIndex.emplace (shake.timeTexture, 0);
+		    }
+		    batch.push_back (shake);
+		}
+		if (batch.size () < 2) {
+		    for (const auto& shake : batch) {
+			emitEffect (*shake.effect);
+		    }
+		    pos = next;
+		    continue;
+		}
+
+		TextureMap passTextures;
+		int nextTexture = 1;
+		for (auto& [name, index] : textureIndex) {
+		    index = nextTexture;
+		    passTextures[nextTexture] = name;
+		    ++nextTexture;
+		}
+
+		const std::string shaderName = "effects/lwefusedshake_" + std::to_string (this->getId ()) + "_"
+		    + std::to_string (fusedShakeSerial++);
+		const std::string vertexSource
+		    = "in vec3 a_Position;\n"
+		      "in vec2 a_TexCoord;\n"
+		      "uniform mat4 g_ModelViewProjectionMatrix;\n"
+		      "out vec2 v_TexCoord;\n"
+		      "void main () {\n"
+		      "    v_TexCoord = a_TexCoord;\n"
+		      "    gl_Position = g_ModelViewProjectionMatrix * vec4 (a_Position, 1.0);\n"
+		      "}\n";
+
+		std::ostringstream fragment;
+		fragment << std::setprecision (9);
+		fragment << "uniform sampler2D g_Texture0;\n";
+		const int maxIndex = nextTexture - 1;
+		for (int index = 1; index <= maxIndex; ++index) {
+		    fragment << "uniform sampler2D g_Texture" << index << ";\n";
+		}
+		for (int index = 1; index <= maxIndex; ++index) {
+		    fragment << "uniform vec4 g_Texture" << index << "Resolution;\n";
+		}
+		fragment << "uniform float g_Time;\n";
+		fragment << "in vec2 v_TexCoord;\n";
+		fragment << "void main () {\n";
+		fragment << "    vec2 uv = v_TexCoord;\n";
+		for (int index = static_cast<int> (batch.size ()) - 1; index >= 0; --index) {
+		    const auto& shake = batch[static_cast<size_t> (index)];
+		    const int flowIndex = textureIndex.at (shake.flowTexture);
+		    fragment << "    {\n";
+		    fragment << "        vec2 maskCoord = uv * vec2 (g_Texture" << flowIndex
+			     << "Resolution.z / g_Texture" << flowIndex << "Resolution.x, g_Texture" << flowIndex
+			     << "Resolution.w / g_Texture" << flowIndex << "Resolution.y);\n";
+		    fragment << "        float phase = ";
+		    if (!shake.timeTexture.empty ()) {
+			const int timeIndex = textureIndex.at (shake.timeTexture);
+			fragment << "texture (g_Texture" << timeIndex << ", maskCoord).r * 6.28318530718;\n";
+		    } else {
+			fragment << "0.0;\n";
+		    }
+		    fragment << "        vec2 flow = (texture (g_Texture" << flowIndex
+			     << ", maskCoord).rg - vec2 (0.498)) * 2.0;\n";
+		    fragment << "        float time = " << shake.speed << " * g_Time + phase;\n";
+		    fragment
+			<< "        float offset = sin (fract (time / 6.28318530718) * 6.28318530718);\n";
+		    fragment << "        offset = offset * 0.498 + 0.5;\n";
+		    fragment << "        float base = step (0.0, cos (time));\n";
+		    fragment << "        offset = mix (1.0 - pow (1.0 - offset, " << shake.frictionX
+			     << "), pow (offset, " << shake.frictionY << "), base);\n";
+		    fragment << "        offset = clamp ((offset - " << shake.boundsX << ") * "
+			     << (1.0f / (shake.boundsY - shake.boundsX)) << ", 0.0, 1.0);\n";
+		    fragment << "        offset = offset * 2.0 - 1.0;\n";
+		    fragment << "        uv += offset * " << (shake.strength * shake.strength) << " * flow;\n";
+		    fragment << "    }\n";
+		}
+		fragment << "    gl_FragColor = texture (g_Texture0, uv);\n";
+		fragment << "}\n";
+
+		const auto& assetLocator = this->getScene ().getScene ().project.assetLocator;
+		assetLocator->addVirtualFile ("shaders/" + shaderName + ".vert", vertexSource);
+		assetLocator->addVirtualFile ("shaders/" + shaderName + ".frag", fragment.str ());
+
+		auto virtualPass = std::make_unique<MaterialPass> (MaterialPass {
+		    .blending = BlendingMode_Normal,
+		    .cullmode = CullingMode_Disable,
+		    .depthtest = DepthtestMode_Disabled,
+		    .depthwrite = DepthwriteMode_Disabled,
+		    .shader = shaderName,
+		    .textures = passTextures,
+		    .usertextures = {},
+		    .combos = {},
+		    .constants = {},
+		});
+		const auto& config = *this->m_virtualPassess.emplace_back (std::move (virtualPass));
+		this->m_passes.push_back (new CPass (
+		    *this, std::make_shared<FBOProvider> (this), config, std::nullopt, std::nullopt, std::nullopt
+		));
+		pos = next;
+	    }
+	};
+
+	std::vector<FusableShake> pendingShakes;
+	auto flushPendingShakes = [&] {
+	    if (pendingShakes.empty ()) {
+		return;
+	    }
+	    emitFusedShakes (pendingShakes);
+	    pendingShakes.clear ();
+	};
+
+	// generate the effects used by this material
+	for (const auto& cur : this->m_image.effects) {
+	    if (std::find (debug.skipEffects.begin (), debug.skipEffects.end (), static_cast<int> (cur->id))
+		!= debug.skipEffects.end ()) {
+		continue;
+	    }
+
+	    // do not add non-visible effects, this might need some adjustements tho as some effects might not be
+	    // visible but affect the output of the image...
+	    if (!cur->visible->value->getBool ()) {
+		continue;
+	    }
+
+	    FusableShake shake;
+	    if (maxFusedShakeTextures > 0 && extractFusableShake (*cur, shake)) {
+		pendingShakes.push_back (std::move (shake));
+		continue;
+	    }
+
+	    flushPendingShakes ();
+	    emitEffect (*cur);
 	}
+	flushPendingShakes ();
     }
 
     if (!debug.baseOnly) {
@@ -1335,6 +1599,24 @@ void CImage::setup () {
 	));
     }
 
+    this->m_puppetTextureSpace = this->m_hasPuppetMesh && this->m_passes.size () > 1
+	&& this->m_image.colorBlendMode->value->getInt () == 0 && this->getTexture () != nullptr
+	&& !this->getTexture ()->isAnimated ();
+
+    if (this->m_puppetTextureSpace) {
+	if (this->m_puppetTextureSize.x <= 0.0f || this->m_puppetTextureSize.y <= 0.0f) {
+	    this->m_puppetTextureSize = { static_cast<float> (this->getTexture ()->getRealWidth ()),
+					  static_cast<float> (this->getTexture ()->getRealHeight ()) };
+	}
+	this->m_materials.puppetWarpMaterial
+	    = MaterialParser::load (this->getScene ().getScene ().project, "materials/util/lwepuppetwarp.json");
+	this->m_puppetWarpPass = new CPass (
+	    *this, std::make_shared<FBOProvider> (this), **this->m_materials.puppetWarpMaterial->passes.begin (),
+	    std::nullopt, std::nullopt, std::nullopt
+	);
+	this->m_passes.push_back (this->m_puppetWarpPass);
+    }
+
     // if there's more than one pass the blendmode has to be moved from the beginning to the end
     if (this->m_passes.size () > 1) {
 	const auto first = this->m_passes.begin ();
@@ -1364,7 +1646,8 @@ void CImage::setup () {
 
 	if (texture != nullptr && !basePass->usesPointLights () && materialPass.textures.size () <= 1
 	    && materialPass.usertextures.empty ()
-	    && (texture->isVideo () || (!texture->isAnimated () && std::dynamic_pointer_cast<const CFBO> (texture) == nullptr))
+	    && (texture->isVideo ()
+		|| (!texture->isAnimated () && std::dynamic_pointer_cast<const CFBO> (texture) == nullptr))
 	    && basePassCacheSafe (passDestinations)) {
 	    this->m_basePassCacheable = true;
 	}
@@ -1389,11 +1672,13 @@ void CImage::setupPasses () {
 	// TODO: THIS REQUIRES ON-THE-FLY EVALUATION OF EFFECTS VISIBILITY TO FIGURE OUT
 	// TODO: WHICH ONE IS THE LAST + A FEW OTHER THINGS
 	Effects::CPass* pass = *cur;
+	const bool isPuppetWarp = pass == this->m_puppetWarpPass;
 	std::shared_ptr<const CFBO> prevDrawTo = drawTo;
 	bool writesToTarget = false;
 	const bool isFirstPass = first;
+	const bool directPuppetGeometry = isFirstPass && this->m_hasPuppetMesh && !this->m_puppetTextureSpace;
 	GLuint spacePosition = (isFirstPass)
-	    ? (this->m_hasPuppetMesh ? this->m_puppetSpacePosition : this->getCopySpacePosition ())
+	    ? (directPuppetGeometry ? this->m_puppetSpacePosition : this->getCopySpacePosition ())
 	    : this->getPassSpacePosition ();
 	const glm::mat4* projection
 	    = (isFirstPass) ? &this->m_modelViewProjectionCopy : &this->m_modelViewProjectionPass;
@@ -1401,7 +1686,7 @@ void CImage::setupPasses () {
 	    = (isFirstPass) ? &this->m_modelViewProjectionCopyInverse : &this->m_modelViewProjectionPassInverse;
 	first = false;
 
-	if (isFirstPass && this->m_hasPuppetMesh) {
+	if (directPuppetGeometry) {
 	    pass->setBlendingMode (BlendingMode_Translucent);
 	    this->setupPuppetGeometryCallback (pass);
 	}
@@ -1411,16 +1696,24 @@ void CImage::setupPasses () {
 
 	writesToTarget = this->configurePassTarget (pass, drawTo, asInput, effectInput, inTargetEffectSequence);
 	// determine if it's the last element in the list as this is a screen-copy-like process
-	// TODO: PROPERLY CHECK IF THIS IS ALL THAT'S NEEDED
-	if (!writesToTarget && this->shouldRenderFinalPass (std::next (cur) == end)) {
-	    // TODO: PROPERLY CHECK EFFECT'S VISIBILITY AND TAKE IT INTO ACCOUNT
+	// TODO: PROPERLY CHECK IF ALL OF THIS IS ALL THAT'S NEEDED
+	if (isPuppetWarp) {
+	    drawTo = this->getScene ().getFBO ();
+	    projection = &this->m_modelViewProjectionScreen;
+	    inverseProjection = &this->m_modelViewProjectionScreenInverse;
+	    this->m_puppetDrawsToScene = true;
+	} else if (!writesToTarget && this->shouldRenderFinalPass (std::next (cur) == end)) {
 	    spacePosition = this->getSceneSpacePosition ();
 	    drawTo = this->getScene ().getFBO ();
 	    projection = &this->m_modelViewProjectionScreen;
 	    inverseProjection = &this->m_modelViewProjectionScreenInverse;
-	    if (isFirstPass && this->m_hasPuppetMesh) {
+	    if (directPuppetGeometry) {
 		this->m_puppetDrawsToScene = true;
 	    }
+	}
+
+	if (isPuppetWarp) {
+	    this->setupPuppetGeometryCallback (pass);
 	}
 
 	pass->setDestination (drawTo);
@@ -1725,10 +2018,11 @@ void CImage::uploadGeometryBuffers (const glm::vec2& size) {
 	    / static_cast<float> (this->getTexture ()->getTextureHeight (0));
     }
 
+    const glm::vec2 copySize = this->m_puppetTextureSpace ? this->m_puppetTextureSize : size;
     float x = 0.0f;
     float y = 0.0f;
-    GLfloat realWidth = size.x;
-    GLfloat realHeight = size.y;
+    GLfloat realWidth = copySize.x;
+    GLfloat realHeight = copySize.y;
     GLfloat realX = 0.0f;
     GLfloat realY = 0.0f;
 
@@ -1758,7 +2052,7 @@ void CImage::uploadGeometryBuffers (const glm::vec2& size) {
     // For normal (non-passthrough) layers the copy-space quad and texcoords only depend on the
     // layer size, not on its transform; only update those buffers when the size changes.
     const bool updateCopyBuffers = this->getImage ().model->passthrough || !this->m_geometryBuffersInitialized
-	|| size != this->m_lastGeometryBufferSize;
+	|| copySize != this->m_lastGeometryBufferSize;
 
     if (updateCopyBuffers) {
 	glBindBuffer (GL_ARRAY_BUFFER, this->m_copySpacePosition);
@@ -1766,7 +2060,7 @@ void CImage::uploadGeometryBuffers (const glm::vec2& size) {
 	glBindBuffer (GL_ARRAY_BUFFER, this->m_texcoordCopy);
 	glBufferData (GL_ARRAY_BUFFER, sizeof (texcoordCopy), texcoordCopy, GL_DYNAMIC_DRAW);
 	this->m_geometryBuffersInitialized = true;
-	this->m_lastGeometryBufferSize = size;
+	this->m_lastGeometryBufferSize = copySize;
     }
 
     this->m_sceneCenter
@@ -1774,9 +2068,9 @@ void CImage::uploadGeometryBuffers (const glm::vec2& size) {
     if (updateCopyBuffers) {
 	this->m_modelViewProjectionCopy = this->getImage ().model->passthrough
 	    ? this->m_modelViewProjectionScreen
-	    : glm::ortho<float> (0.0, size.x, 0.0, size.y);
+	    : glm::ortho<float> (0.0, copySize.x, 0.0, copySize.y);
 	this->m_modelViewProjectionCopyInverse = glm::inverse (this->m_modelViewProjectionCopy);
-	this->m_modelMatrix = glm::ortho<float> (0.0, size.x, 0.0, size.y);
+	this->m_modelMatrix = glm::ortho<float> (0.0, copySize.x, 0.0, copySize.y);
     }
 }
 
@@ -1890,57 +2184,3 @@ GLuint CImage::getPassSpacePosition () const { return this->m_passSpacePosition;
 GLuint CImage::getTexCoordCopy () const { return this->m_texcoordCopy; }
 
 GLuint CImage::getTexCoordPass () const { return this->m_texcoordPass; }
-
-std::shared_ptr<const TextureProvider>
-CImage::fitMaskToCanvas (const std::shared_ptr<const TextureProvider>& mask) const {
-    const glm::vec2 authored = this->getImage ().size;
-    if (!this->m_hasPuppetMesh || mask == nullptr || authored.x <= 0.0f || authored.y <= 0.0f
-	|| (this->m_puppetSize.x <= authored.x && this->m_puppetSize.y <= authored.y)) {
-	return mask;
-    }
-
-    GLint textureWidth = 0, textureHeight = 0;
-    glBindTexture (GL_TEXTURE_2D, mask->getTextureID (0));
-    glGetTexLevelParameteriv (GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &textureWidth);
-    glGetTexLevelParameteriv (GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &textureHeight);
-    const auto width = static_cast<int> (std::min<uint32_t> (mask->getRealWidth (), textureWidth));
-    const auto height = static_cast<int> (std::min<uint32_t> (mask->getRealHeight (), textureHeight));
-    if (width <= 0 || height <= 0) {
-	return mask;
-    }
-
-    // read back as RGBA (decompresses DXT too); R8/RG8 come back as (r, g, 0, 1), as they sample
-    std::vector<uint8_t> source (static_cast<size_t> (textureWidth) * textureHeight * 4);
-    glPixelStorei (GL_PACK_ALIGNMENT, 1);
-    glGetTexImage (GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, source.data ());
-
-    const int paddedWidth
-	= std::max (width, static_cast<int> (std::lround (width * this->m_puppetSize.x / authored.x)));
-    const int paddedHeight
-	= std::max (height, static_cast<int> (std::lround (height * this->m_puppetSize.y / authored.y)));
-    const int offsetX = (paddedWidth - width) / 2;
-    const int offsetY = (paddedHeight - height) / 2;
-
-    std::vector<uint8_t> padded (static_cast<size_t> (paddedWidth) * paddedHeight * 4);
-    for (int y = 0; y < paddedHeight; y++) {
-	const int sourceY = std::clamp (y - offsetY, 0, height - 1);
-	for (int x = 0; x < paddedWidth; x++) {
-	    const int sourceX = std::clamp (x - offsetX, 0, width - 1);
-	    std::memcpy (
-		&padded[(static_cast<size_t> (y) * paddedWidth + x) * 4],
-		&source[(static_cast<size_t> (sourceY) * textureWidth + sourceX) * 4], 4
-	    );
-	}
-    }
-
-    auto result = std::make_shared<CFBO> (
-	"_lwe_puppet_mask", mask->getFormat (), mask->getFlags (), 1.0f, paddedWidth, paddedHeight, paddedWidth,
-	paddedHeight
-    );
-    glBindTexture (GL_TEXTURE_2D, result->getTextureID (0));
-    glPixelStorei (GL_UNPACK_ALIGNMENT, 1);
-    glTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, paddedWidth, paddedHeight, GL_RGBA, GL_UNSIGNED_BYTE, padded.data ());
-    glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
-    glPixelStorei (GL_PACK_ALIGNMENT, 4);
-    return result;
-}

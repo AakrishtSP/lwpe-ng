@@ -51,10 +51,11 @@ CPass::CPass (
     CRenderable& renderable, std::shared_ptr<const FBOProvider> fboProvider, const MaterialPass& pass,
     std::optional<std::reference_wrapper<const ImageEffectPassOverride>> override,
     std::optional<std::reference_wrapper<const TextureMap>> binds,
-    std::optional<std::reference_wrapper<std::string>> target
+    std::optional<std::reference_wrapper<std::string>> target, bool zeroTransparentRgb
 ) :
     Helpers::ContextAware (renderable), m_renderable (renderable), m_fboProvider (std::move (fboProvider)),
-    m_pass (pass), m_binds (binds.has_value () ? binds.value ().get () : DEFAULT_BINDS),
+    m_pass (pass), m_zeroTransparentRgb (zeroTransparentRgb),
+    m_binds (binds.has_value () ? binds.value ().get () : DEFAULT_BINDS),
     m_override (override.has_value () ? override.value ().get () : DEFAULT_OVERRIDE), m_target (target),
     m_blendingmode (pass.blending), m_vao (GL_NONE) {
     this->setupShaders ();
@@ -617,6 +618,19 @@ void CPass::cleanupRenderSetup () {
     }
 }
 
+std::string CPass::wrapZeroTransparentRgbFragment (std::string fragment) {
+    const size_t mainPos = fragment.find ("void main");
+    if (mainPos == std::string::npos) {
+	return fragment;
+    }
+    fragment.replace (mainPos, strlen ("void main"), "void lweLayerMain");
+    fragment += "\nvoid main () {\n"
+		"    lweLayerMain ();\n"
+		"    out_FragColor.rgb *= step (0.0001, out_FragColor.a);\n"
+		"}\n";
+    return fragment;
+}
+
 void CPass::render () {
     // set the VAO for now
     glBindVertexArray (this->m_vao);
@@ -796,8 +810,11 @@ void CPass::setupShaders () {
 	this->m_override.textures, this->m_override.constants
     );
 
-    const auto [vertex, fragment]
+    auto [vertex, fragment]
 	= Shaders::GLSLContext::get ().toGlsl (this->m_shader->vertex (), this->m_shader->fragment ());
+    if (this->m_zeroTransparentRgb) {
+	fragment = wrapZeroTransparentRgbFragment (std::move (fragment));
+    }
     // compile the shaders
     const GLuint vertexShaderID = compileShader (vertex.c_str (), GL_VERTEX_SHADER);
     const GLuint fragmentShaderID = compileShader (fragment.c_str (), GL_FRAGMENT_SHADER);
@@ -944,9 +961,6 @@ void CPass::setupTextureUniforms () {
 	    auto texture = textureName.find ("_rt_") == 0 || textureName.find ("_alias_") == 0
 		? this->resolveFBO (textureName)
 		: this->getContext ().resolveTexture (textureName);
-	    if (textureName.starts_with ("masks/") && this->m_renderable.is<CImage> ()) {
-		texture = this->m_renderable.as<CImage> ()->fitMaskToCanvas (texture);
-	    }
 
 	    const auto it = this->m_textures.find (index);
 	    const auto chain = std::make_shared<TextureChainEntry> (TextureChainEntry {
@@ -993,14 +1007,13 @@ void CPass::setupTextureUniforms () {
     // resolve the main texture
     std::shared_ptr<const TextureProvider> texture = this->resolveTexture (this->m_renderable.getTexture (), 0);
     // register all the texture uniforms with correct values
-    this->addUniform ("g_Texture0", 0);
-    this->addUniform ("g_Texture1", 1);
-    this->addUniform ("g_Texture2", 2);
-    this->addUniform ("g_Texture3", 3);
-    this->addUniform ("g_Texture4", 4);
-    this->addUniform ("g_Texture5", 5);
-    this->addUniform ("g_Texture6", 6);
-    this->addUniform ("g_Texture7", 7);
+    int maxTextureUnit = 7;
+    for (const auto& [textureIndex, _] : this->m_textures) {
+	maxTextureUnit = std::max (maxTextureUnit, textureIndex);
+    }
+    for (int textureIndex = 0; textureIndex <= maxTextureUnit; textureIndex++) {
+	this->addUniform ("g_Texture" + std::to_string (textureIndex), textureIndex);
+    }
     this->addUniform ("g_TextureReductionScale", 1.0f);
     this->m_texture0Resolution = *texture->getResolution ();
     this->addUniform ("g_Texture0Resolution", &this->m_texture0Resolution);

@@ -89,7 +89,7 @@ void main() {
 	    GLSLContext::UnitType_Fragment, "leak-warmup.frag", source, assets, constants, textures, textures, combos,
 	    overrides
 	);
-	warmup.compile ();
+	(void) warmup.compile ();
     }
 
     const std::size_t before = mallinfo2 ().uordblks;

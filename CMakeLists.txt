@@ -620,6 +620,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/VisualEffects.cpp
         src/WallpaperEngine/Testing/Cases/RuntimeConfig.cpp
         src/WallpaperEngine/Testing/Cases/SceneBackground.cpp
+        src/WallpaperEngine/Testing/Cases/VirtualFile.cpp
+        src/WallpaperEngine/Testing/Cases/ShaderOutput.cpp
         src/WallpaperEngine/Testing/Cases/ShellCompletions.cpp)
 endif()
 

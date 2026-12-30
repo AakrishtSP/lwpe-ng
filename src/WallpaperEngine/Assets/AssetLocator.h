@@ -16,6 +16,8 @@ public:
     std::string readString (const std::filesystem::path& filename) const;
     ReadStreamSharedPtr read (const std::filesystem::path& path) const;
     std::filesystem::path physicalPath (const std::filesystem::path& path) const;
+    /** Adds an in-memory virtual file (generated shaders/materials) readable through the asset locator. */
+    void addVirtualFile (const std::filesystem::path& path, const std::string& contents) const;
 
 private:
     std::string shader (const std::filesystem::path& filename) const;

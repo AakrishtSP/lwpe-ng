@@ -32,9 +32,11 @@ public:
 	CRenderable& renderable, std::shared_ptr<const FBOProvider> fboProvider, const MaterialPass& pass,
 	std::optional<std::reference_wrapper<const ImageEffectPassOverride>> override,
 	std::optional<std::reference_wrapper<const TextureMap>> binds,
-	std::optional<std::reference_wrapper<std::string>> target
+	std::optional<std::reference_wrapper<std::string>> target, bool zeroTransparentRgb = false
     );
     ~CPass ();
+
+    static std::string wrapZeroTransparentRgbFragment (std::string fragment);
 
     void render ();
 
@@ -206,6 +208,7 @@ private:
     CRenderable& m_renderable;
     std::shared_ptr<const FBOProvider> m_fboProvider;
     const MaterialPass& m_pass;
+    bool m_zeroTransparentRgb = false;
     const TextureMap& m_binds;
     const ImageEffectPassOverride& m_override;
     std::optional<std::reference_wrapper<std::string>> m_target;

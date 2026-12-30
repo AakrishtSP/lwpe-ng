@@ -185,6 +185,37 @@ AssetLocatorUniquePtr WallpaperApplication::setupAssetLocator (const std::string
 	"}"
     );
 
+    vfs.add (
+	"shaders/commands/puppetwarp.vert",
+	"uniform mat4 g_ModelViewProjectionMatrix;\n"
+	"in vec3 a_Position;\n"
+	"in vec2 a_TexCoord;\n"
+	"out vec2 v_TexCoord;\n"
+	"void main () {\n"
+	"v_TexCoord = a_TexCoord;\n"
+	"gl_Position = g_ModelViewProjectionMatrix * vec4 (a_Position, 1.0);\n"
+	"}"
+    );
+    vfs.add (
+	"shaders/commands/puppetwarp.frag",
+	"uniform sampler2D g_Texture0;\n"
+	"in vec2 v_TexCoord;\n"
+	"void main () {\n"
+	"out_FragColor = texture (g_Texture0, v_TexCoord);\n"
+	"}"
+    );
+    vfs.add (
+	"materials/util/lwepuppetwarp.json",
+	{ { "passes",
+	    JSON::array (
+		{ { { "blending", "normal" },
+		    { "cullmode", "nocull" },
+		    { "depthtest", "disabled" },
+		    { "depthwrite", "disabled" },
+		    { "shader", "commands/puppetwarp" } } }
+	    ) } }
+    );
+
     return std::make_unique<AssetLocator> (std::move (container));
 }
 

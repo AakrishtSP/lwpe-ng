@@ -34,13 +34,6 @@ public:
 
     [[nodiscard]] const Image& getImage () const;
     [[nodiscard]] glm::vec2 getSize () const;
-    /**
-     * Masks are painted over the authored layer size; when the puppet canvas grows past it, returns a copy of the
-     * mask padded (edge pixels repeated) so it still lines up with the authored area. Otherwise returns the mask.
-     */
-    [[nodiscard]] std::shared_ptr<const TextureProvider>
-    fitMaskToCanvas (const std::shared_ptr<const TextureProvider>& mask) const;
-
     [[nodiscard]] GLuint getSceneSpacePosition () const;
     [[nodiscard]] GLuint getCopySpacePosition () const;
     [[nodiscard]] GLuint getPassSpacePosition () const;
@@ -127,9 +120,13 @@ private:
     bool m_puppetDrawsToScene = false;
     std::vector<GLfloat> m_puppetCanvasPositions = {};
     GLuint m_puppetTexCoord = GL_NONE;
+    GLuint m_puppetWarpTexCoord = GL_NONE;
     GLuint m_puppetIndices = GL_NONE;
     GLsizei m_puppetIndexCount = 0;
     bool m_hasPuppetMesh = false;
+    bool m_puppetTextureSpace = false;
+    glm::vec2 m_puppetTextureSize = {};
+    Effects::CPass* m_puppetWarpPass = nullptr;
     std::vector<GLfloat> m_puppetRawPositions = {};
     std::vector<glm::uvec4> m_puppetVertexBones = {};
     std::vector<glm::vec4> m_puppetVertexWeights = {};
@@ -191,6 +188,7 @@ private:
 	    MaterialUniquePtr material;
 	    ImageEffectPassOverrideUniquePtr override;
 	} colorBlending;
+	MaterialUniquePtr puppetWarpMaterial;
 	std::vector<MaterialUniquePtr> compatibilityMaterials = {};
 	std::vector<ImageEffectPassOverrideUniquePtr> compatibilityOverrides = {};
     } m_materials;
