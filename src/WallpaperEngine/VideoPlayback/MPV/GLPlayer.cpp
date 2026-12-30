@@ -132,10 +132,25 @@ void GLPlayer::clearMuted () {
 }
 
 void GLPlayer::setVolume (double volume) {
+    if (volume == this->m_volume) {
+	return;
+    }
     this->m_volume = volume;
 
     if (this->m_handle) {
 	mpv_set_property (this->m_handle, "volume", MPV_FORMAT_DOUBLE, &this->m_volume);
+    }
+}
+
+void GLPlayer::setPlaybackRate (double rate) {
+    rate = std::clamp (rate, 0.05, 10.0);
+    if (rate == this->m_playbackRate) {
+	return;
+    }
+    this->m_playbackRate = rate;
+
+    if (this->m_handle && !this->m_untimed) {
+	mpv_set_property (this->m_handle, "speed", MPV_FORMAT_DOUBLE, &this->m_playbackRate);
     }
 }
 

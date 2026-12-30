@@ -62,7 +62,7 @@ void audio_callback (void* userdata, uint8_t* streamData, int length) {
 	    // mix the audio
 	    SDL_MixAudioFormat (
 		streamDataPointer, &buffer->audio_buf[buffer->audio_buf_index], driver->getSpec ().format, len1,
-		driver->getApplicationContext ().state.audio.volume
+		static_cast<Uint32> (driver->getApplicationContext ().state.audio.volume.load ())
 	    );
 
 	    streamLength -= len1;

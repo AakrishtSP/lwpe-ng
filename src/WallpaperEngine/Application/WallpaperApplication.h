@@ -5,6 +5,7 @@
 #include <random>
 
 #include "WallpaperEngine/Application/ApplicationContext.h"
+#include "WallpaperEngine/Application/RuntimeControl.h"
 #include "WallpaperEngine/Assets/AssetLocator.h"
 
 #include "WallpaperEngine/Render/CWallpaper.h"
@@ -33,6 +34,7 @@ using namespace WallpaperEngine::Data::Model;
 class WallpaperApplication {
 public:
     explicit WallpaperApplication (ApplicationContext& context);
+    ~WallpaperApplication ();
 
     /**
      * Prepares the application for rendering.
@@ -226,6 +228,8 @@ private:
     double m_playbackTime = 0.0;
     /** Last real render time fed into the playback clock, -1 until the next sample */
     double m_lastRenderTime = -1.0;
+    std::unique_ptr<RuntimeControl::Server> m_controlServer = nullptr;
+    std::chrono::steady_clock::time_point m_lastConfigCheck {};
     std::chrono::steady_clock::time_point m_pauseStart {};
     GLuint m_destinationFramebuffer = 0;
 };

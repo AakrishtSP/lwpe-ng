@@ -1,5 +1,7 @@
 #include "TestingOpenGLDriver.h"
 
+#include <algorithm>
+
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/Output/GLFWWindowOutput.h"
 
@@ -92,7 +94,8 @@ glm::ivec2 TestingOpenGLDriver::getFramebufferSize () const {
 
 uint32_t TestingOpenGLDriver::getFrameCounter () const { return this->m_frameCounter; }
 void TestingOpenGLDriver::dispatchEventQueue () {
-    static float startTime, endTime, minimumTime = 1.0f / this->m_context.settings.render.maximumFPS;
+    static float startTime, endTime;
+    const float minimumTime = 1.0f / static_cast<float> (std::max (1, this->m_context.settings.render.maximumFPS));
     // get the start time of the frame
     startTime = this->getRenderTime ();
     // clear the screen

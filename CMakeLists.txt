@@ -330,6 +330,10 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Application/ApplicationContext.h
     src/WallpaperEngine/Application/PauseSignals.cpp
     src/WallpaperEngine/Application/PauseSignals.h
+    src/WallpaperEngine/Application/RuntimeConfig.cpp
+    src/WallpaperEngine/Application/RuntimeConfig.h
+    src/WallpaperEngine/Application/RuntimeControl.cpp
+    src/WallpaperEngine/Application/RuntimeControl.h
     src/WallpaperEngine/Application/WallpaperApplication.cpp
     src/WallpaperEngine/Application/WallpaperApplication.h
 
@@ -611,7 +615,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/ParticleOverride.cpp
         src/WallpaperEngine/Testing/Cases/WaylandPause.cpp
         src/WallpaperEngine/Testing/Cases/VectorBuilder.cpp
-        src/WallpaperEngine/Testing/Cases/VisualEffects.cpp)
+        src/WallpaperEngine/Testing/Cases/VisualEffects.cpp
+        src/WallpaperEngine/Testing/Cases/RuntimeConfig.cpp)
 endif()
 
 add_library(
@@ -764,11 +769,17 @@ target_link_options(linux-wallpaperengine PRIVATE
 set_target_properties(linux-wallpaperengine PROPERTIES BUILD_RPATH "${TARGET_OUTPUT_DIRECTORY}")
 target_link_libraries (linux-wallpaperengine PUBLIC linux-wallpaperengine-lib)
 
+add_custom_command(TARGET linux-wallpaperengine POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E rm -f "${TARGET_OUTPUT_DIRECTORY}/lwpectl"
+    COMMAND ${CMAKE_COMMAND} -E create_symlink linux-wallpaperengine "${TARGET_OUTPUT_DIRECTORY}/lwpectl"
+)
+
 # Install the main executable and shared library via install(TARGETS)
 # so that CMake automatically strips/replaces the build-time RPATH.
 install(TARGETS linux-wallpaperengine
     RUNTIME DESTINATION .
 )
+install(CODE "execute_process(COMMAND \${CMAKE_COMMAND} -E rm -f \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/lwpectl\" COMMAND \${CMAKE_COMMAND} -E create_symlink linux-wallpaperengine \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/lwpectl\")")
 install(TARGETS linux-wallpaperengine-lib
     LIBRARY DESTINATION .
 )

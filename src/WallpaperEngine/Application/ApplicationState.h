@@ -23,7 +23,7 @@ public:
 
     struct {
 	bool enabled;
-	int volume;
+	std::atomic<int> volume { 0 };
     } audio {};
 
     struct {

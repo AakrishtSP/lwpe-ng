@@ -46,5 +46,10 @@ EOF
     chmod +x "${pkgdir}/usr/bin/${_pkgname}"
     ln -s "${_pkgname}" "${pkgdir}/usr/bin/lwpe"
     ln -s "${_pkgname}" "${pkgdir}/usr/bin/lwpe-ng"
+    cat > "${pkgdir}/usr/bin/lwpectl" << EOF
+#!/bin/bash
+exec /usr/bin/${_pkgname} ctl "\$@"
+EOF
+    chmod +x "${pkgdir}/usr/bin/lwpectl"
     chmod +x "${pkgdir}/opt/${_pkgname}/${_pkgname}"
 }

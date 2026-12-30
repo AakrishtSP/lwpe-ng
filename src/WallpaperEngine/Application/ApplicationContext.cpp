@@ -1,5 +1,6 @@
 #include "ApplicationContext.h"
 
+#include "RuntimeConfig.h"
 #include "Steam/FileSystem/FileSystem.h"
 #include "WallpaperEngine/Data/JSON.h"
 #include "WallpaperEngine/Logging/Log.h"
@@ -287,6 +288,9 @@ ApplicationContext::ApplicationContext (int argc, char* argv[]) : m_argc (argc),
 
 void ApplicationContext::loadSettingsFromArgv () {
     std::string lastScreen;
+    bool cliScreenArgSeen = false;
+
+    this->resolveConfigPathFromArgv ();
 
     argparse::ArgumentParser program ("linux-wallpaperengine", "0.0", argparse::default_arguments::help);
 
@@ -305,6 +309,10 @@ void ApplicationContext::loadSettingsFromArgv () {
     backgroundMode.add_argument ("-w", "--window")
 	.help ("Window geometry to use for the given screen")
 	.action ([this] (const std::string& value) -> void {
+	    if (this->m_configHasMonitorEntries) {
+		this->clearConfigScreensFromConfig ();
+		this->settings.render.mode = NORMAL_WINDOW;
+	    }
 	    if (this->settings.render.mode == DESKTOP_BACKGROUND) {
 		sLog.exception ("Cannot run in both background and window mode");
 	    }
@@ -335,7 +343,11 @@ void ApplicationContext::loadSettingsFromArgv () {
 	.append ();
     backgroundMode.add_argument ("-r", "--screen-root")
 	.help ("The screen the following settings will have an effect on")
-	.action ([this, &lastScreen] (const std::string& value) -> void {
+	.action ([this, &lastScreen, &cliScreenArgSeen] (const std::string& value) -> void {
+	    if (!cliScreenArgSeen) {
+		this->clearConfigScreensFromConfig ();
+		cliScreenArgSeen = true;
+	    }
 	    if (this->settings.general.screenBackgrounds.find (value)
 		!= this->settings.general.screenBackgrounds.end ()) {
 		sLog.exception ("Cannot specify the same screen more than once: ", value);
@@ -358,7 +370,11 @@ void ApplicationContext::loadSettingsFromArgv () {
 	.append ();
     backgroundGroup.add_argument ("--screen-span")
 	.help ("Comma-separated list of screens to span a single wallpaper across")
-	.action ([this, &lastScreen] (const std::string& value) -> void {
+	.action ([this, &lastScreen, &cliScreenArgSeen] (const std::string& value) -> void {
+	    if (!cliScreenArgSeen) {
+		this->clearConfigScreensFromConfig ();
+		cliScreenArgSeen = true;
+	    }
 	    if (this->settings.render.mode == EXPLICIT_WINDOW) {
 		sLog.exception ("Cannot run in both background and window mode");
 	    }
@@ -815,6 +831,26 @@ void ApplicationContext::loadSettingsFromArgv () {
 	})
 	.append ();
 
+    auto& configGroup = program.add_group ("Config and control options");
+
+    configGroup.add_argument ("--config")
+	.help ("Path to the declarative runtime config file (default: $XDG_CONFIG_HOME/lwpe-ng/lwpe.conf)")
+	.action ([this] (const std::string& value) -> void {
+	    if (!value.empty ()) {
+		this->m_configPath = value;
+		this->m_configExplicit = true;
+	    }
+	});
+
+    configGroup.add_argument ("--no-config")
+	.help ("Do not load any runtime config file")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->m_configEnabled = false; });
+
+    configGroup.add_argument ("--control-socket")
+	.help ("Unix socket path used by lwpectl (default: $XDG_RUNTIME_DIR/lwpe-ng/<pid>.sock)")
+	.action ([this] (const std::string& value) -> void { this->settings.general.controlSocket = value; });
+
     program.add_epilog (
 	"Usage examples:\n"
 	"  linux-wallpaperengine --screen-root HDMI-1 --bg 2317494988 --scaling fill --clamp border\n"
@@ -829,6 +865,10 @@ void ApplicationContext::loadSettingsFromArgv () {
 	"  linux-wallpaperengine --screen-span HDMI-1,HDMI-2 --bg 2317494988 --scaling fill\n"
 	"    Spans the background 2317494988 across HDMI-1 and HDMI-2 as a single stretched wallpaper\n\n"
     );
+
+    if (this->m_configEnabled && !this->m_configPath.empty ()) {
+	this->loadConfigFile (true, this->m_configExplicit);
+    }
 
     try {
 	program.parse_known_args (this->m_argc, this->m_argv);
@@ -857,9 +897,7 @@ void ApplicationContext::loadSettingsFromArgv () {
 
 	// setup application state
 	this->state.general.keepRunning = true;
-	this->state.audio.enabled = this->settings.audio.enabled;
-	this->state.audio.volume = this->settings.audio.volume;
-	this->state.mouse.enabled = this->settings.mouse.enabled;
+	this->syncRuntimeState ();
 
 #if DEMOMODE
 	sLog.error ("WARNING: RUNNING IN DEMO MODE WILL STOP WALLPAPERS AFTER 5 SECONDS SO VIDEO CAN BE RECORDED");
@@ -873,6 +911,157 @@ void ApplicationContext::loadSettingsFromArgv () {
 	    std::string (e.what ()) + ". Use " + std::string (this->m_argv[0]) + " --help for more information"
 	);
     }
+}
+
+void ApplicationContext::syncRuntimeState () {
+    this->state.audio.enabled = this->settings.audio.enabled;
+    this->state.audio.volume.store (this->settings.audio.volume);
+    this->state.mouse.enabled = this->settings.mouse.enabled;
+}
+
+void ApplicationContext::resolveConfigPathFromArgv () {
+    this->m_configPath = RuntimeConfig::defaultConfigPath ();
+    this->m_configExplicit = false;
+    this->m_configEnabled = true;
+
+    for (int i = 1; i < this->m_argc; ++i) {
+	const std::string arg = this->m_argv[i];
+	if (arg == "--config" && i + 1 < this->m_argc) {
+	    this->m_configPath = this->m_argv[++i];
+	    this->m_configExplicit = true;
+	} else if (arg.rfind ("--config=", 0) == 0) {
+	    this->m_configPath = arg.substr (9);
+	    this->m_configExplicit = true;
+	} else if (arg == "--no-config") {
+	    this->m_configEnabled = false;
+	}
+    }
+}
+
+void ApplicationContext::clearConfigScreensFromConfig () {
+    if (!this->m_configHasMonitorEntries) {
+	return;
+    }
+    this->settings.general.screenBackgrounds.clear ();
+    this->settings.general.screenScalings.clear ();
+    this->settings.general.screenClamps.clear ();
+    this->settings.general.spanGroups.clear ();
+    this->m_configHasMonitorEntries = false;
+}
+
+void ApplicationContext::updateConfigMtime () {
+    std::error_code ec;
+    const auto mtime = std::filesystem::last_write_time (this->m_configPath, ec);
+    if (!ec) {
+	this->m_configMtime = mtime;
+	this->m_configMtimeValid = true;
+    }
+}
+
+bool ApplicationContext::loadConfigFile (const bool allowStartupOnly, const bool logMissing) {
+    if (this->m_configPath.empty ()) {
+	return false;
+    }
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file (this->m_configPath, ec)) {
+	if (logMissing) {
+	    sLog.error ("Config file not found: ", this->m_configPath.string ());
+	}
+	return false;
+    }
+
+    std::ifstream input (this->m_configPath);
+    if (!input.is_open ()) {
+	sLog.error ("Cannot open config file: ", this->m_configPath.string ());
+	return false;
+    }
+    std::stringstream buffer;
+    buffer << input.rdbuf ();
+    const auto parsed = RuntimeConfig::parseConfigText (buffer.str ());
+    for (const auto& error : parsed.errors) {
+	sLog.error ("Config ", this->m_configPath.string (), ": ", error);
+    }
+    bool applied = false;
+    for (const auto& entry : parsed.entries) {
+	if (!allowStartupOnly && !RuntimeConfig::isLiveSetting (entry.key)) {
+	    if (!RuntimeConfig::isKnownSetting (entry.key)) {
+		sLog.error (
+		    "Config ", this->m_configPath.string (), ":", entry.line, ": unknown setting '", entry.key, "'"
+		);
+	    }
+	    continue;
+	}
+	std::string error;
+	if (!RuntimeConfig::applySetting (*this, entry.key, entry.value, allowStartupOnly, error)) {
+	    sLog.error ("Config ", this->m_configPath.string (), ":", entry.line, ": ", error);
+	    continue;
+	}
+	applied = true;
+	if (allowStartupOnly && entry.key == "monitor") {
+	    this->m_configHasMonitorEntries = true;
+	}
+    }
+    this->updateConfigMtime ();
+    if (allowStartupOnly) {
+	sLog.out ("Loaded config from ", this->m_configPath.string ());
+    } else if (applied) {
+	this->syncRuntimeState ();
+	sLog.out ("Reloaded runtime config from ", this->m_configPath.string ());
+    }
+    return true;
+}
+
+bool ApplicationContext::reloadRuntimeConfig (std::string& error) {
+    if (!this->m_configEnabled) {
+	error = "config loading is disabled (--no-config)";
+	return false;
+    }
+    if (this->m_configPath.empty ()) {
+	error = "no config file path is available";
+	return false;
+    }
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file (this->m_configPath, ec)) {
+	error = "config file not found: " + this->m_configPath.string ();
+	return false;
+    }
+    if (!this->loadConfigFile (false, false)) {
+	error = "cannot read config file: " + this->m_configPath.string ();
+	return false;
+    }
+    this->syncRuntimeState ();
+    return true;
+}
+
+bool ApplicationContext::saveRuntimeConfig (std::string& error) {
+    if (!RuntimeConfig::saveConfigFile (this->m_configPath, *this, error)) {
+	return false;
+    }
+    this->updateConfigMtime ();
+    return true;
+}
+
+bool ApplicationContext::checkConfigFileChanged () {
+    if (!this->m_configEnabled || this->m_configPath.empty ()) {
+	return false;
+    }
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file (this->m_configPath, ec)) {
+	return false;
+    }
+    const auto mtime = std::filesystem::last_write_time (this->m_configPath, ec);
+    if (ec) {
+	return false;
+    }
+    if (this->m_configMtimeValid && mtime == this->m_configMtime) {
+	return false;
+    }
+    std::string error;
+    if (!this->reloadRuntimeConfig (error)) {
+	sLog.error ("Failed to reload config: ", error);
+	return false;
+    }
+    return true;
 }
 
 int ApplicationContext::getArgc () const { return this->m_argc; }

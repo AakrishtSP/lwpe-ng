@@ -223,6 +223,67 @@ If you're one of those developers, feel free to open an issue to get your projec
 | `--fullscreen-pause-per-monitor` | Wayland only: pause only the screens that have a fullscreen window, instead of all of them |
 | `--fullscreen-pause-ignore-appid <val>` | Wayland only: ignore fullscreen windows whose app_id contains `<val>` (repeatable) |
 | `--layer <mode>` | Set wlr-layer-shell layer: `background`, `bottom`, `top`, `overlay` |
+| `--config <path>` | Declarative runtime config file (default: `$XDG_CONFIG_HOME/lwpe-ng/lwpe.conf`) |
+| `--no-config` | Ignore the runtime config file (the DMS plugin uses this to keep per-scene settings authoritative) |
+| `--control-socket <path>` | Unix socket for `lwpectl` (default: `$XDG_RUNTIME_DIR/lwpe-ng/<pid>.sock`) |
+
+### ⚙️ Runtime configuration and `lwpectl`
+
+`lwpe-ng` can be driven by a declarative config file, similar to Hyprland + `hyprctl`. Settings are
+applied live where the engine supports it; changing them does not restart the wallpaper process.
+
+Default config path: `$XDG_CONFIG_HOME/lwpe-ng/lwpe.conf` (or `~/.config/lwpe-ng/lwpe.conf`). Use
+`--config <path>` to choose another file or `--no-config` to ignore it. CLI flags override config values
+at startup.
+
+```
+# ~/.config/lwpe-ng/lwpe.conf
+background = 3659877246
+scaling = fill
+fps = 60
+position_x = 0.0
+flip_x = false
+antialias = off
+image_filter = lutx32_amber
+filter_strength = 0.8
+brightness = 1.0
+contrast = 1.0
+saturation = 1.0
+hue_shift = 0
+playback_rate = 1.0
+# monitor = eDP-1, 3659877246, fill, clamp
+```
+
+Runtime settings (live-updatable by `lwpectl`, `reload`, and automatic config-file watching):
+`position_x`, `position_y`, `flip_x`, `flip_y`, `playback_rate`, `antialias`, `image_filter`,
+`filter_strength`, `brightness`, `contrast`, `saturation`, `hue_shift`, `fps`, `volume`,
+`disable_mouse`, `disable_parallax`.
+
+Startup-only keys (accepted in the config file; changing them at runtime requires restarting the engine):
+`background`, `monitor`, `scaling`, `clamp`, `silent`, `hwdec`, `disable_particles`, `no_automute`,
+`no_audio_processing`, `no_fullscreen_pause`, `fullscreen_pause_only_active`, `pause_on_any_window`,
+`pause_on_tiled_only`, `fullscreen_pause_ignore_appid`.
+
+`monitor = <screen>, <background>[, <scaling>[, <clamp>]]` can be repeated to declare backgrounds per
+screen at startup; if `--screen-root`/`--screen-span` is passed on the CLI, those override config monitor
+lines. `background = <id-or-path>` sets the default background.
+
+The engine watches the config file and applies changed runtime values automatically, and `lwpectl` talks
+to the running engine over its Unix socket:
+
+```bash
+lwpectl set flip_x true brightness 1.1      # live update (no instance: add --pid <pid>)
+lwpectl get brightness                      # query one setting
+lwpectl get                                 # print all runtime settings
+lwpectl reload                              # re-read the config file
+lwpectl save                                # write current runtime settings back to the config file
+lwpectl --pid 1234 set image_filter ""      # target a specific engine process
+```
+
+`save` writes only the managed runtime keys back to the config file; comments, `monitor` lines, and
+other config lines are preserved. If `lwpectl` is not in `PATH`, `linux-wallpaperengine ctl <args>` is
+equivalent. `save` does not change monitor/background declarations — restart the engine for startup-only
+changes.
 
 ### ⏸️ Pausing from other programs
 

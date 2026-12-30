@@ -31,8 +31,7 @@ CVideo::CVideo (
     // --silent disables audio (audio.enabled = false) and must mute video wallpapers too;
     // a volume of 0 mutes the mpv backend (matching what --volume 0 already does).
     const auto& audioSettings = this->getContext ().getApp ().getContext ().settings.audio;
-    const double linearVolume
-	= audioSettings.enabled ? std::clamp (audioSettings.volume, 0, 128) / 128.0 : 0.0;
+    const double linearVolume = audioSettings.enabled ? std::clamp (audioSettings.volume, 0, 128) / 128.0 : 0.0;
     // mpv's volume property is cubic (volume 50 plays at 1/8 amplitude); convert the linear
     // 0-128 volume used by the SDL sound path so both paths sound equally loud
     this->m_player->setVolume (linearVolume > 0.0 ? 100.0 * std::cbrt (linearVolume) : 0.0);
@@ -43,8 +42,13 @@ CVideo::CVideo (
 CVideo::~CVideo () { this->m_player->decrementUsageCount (); }
 
 void CVideo::renderFrame (const glm::ivec4& viewport) {
+    const auto& appSettings = this->getContext ().getApp ().getContext ().settings;
+    const double linearVolume = appSettings.audio.enabled ? std::clamp (appSettings.audio.volume, 0, 128) / 128.0 : 0.0;
+    this->m_player->setVolume (linearVolume > 0.0 ? 100.0 * std::cbrt (linearVolume) : 0.0);
+    this->m_player->setPlaybackRate (appSettings.render.playbackRate);
+
     // ensure the video's audio follows audio detection rules
-    if (this->getContext ().getApp ().getContext ().settings.audio.enabled
+    if (appSettings.audio.enabled
 	&& this->m_muted != this->getAudioContext ().getDriver ().getAudioDetector ().anythingPlaying ()) {
 	this->m_muted = !this->m_muted;
 

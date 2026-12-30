@@ -1,9 +1,12 @@
 #include <csignal>
 #include <cstdlib>
 #include <iostream>
+#include <string>
+#include <vector>
 
 #include "WallpaperEngine/Application/ApplicationContext.h"
 #include "WallpaperEngine/Application/PauseSignals.h"
+#include "WallpaperEngine/Application/RuntimeControl.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "include/cef_app.h"
@@ -42,14 +45,12 @@ public:
 	std::size_t start = 0;
 	while (start < schemes.size ()) {
 	    const std::size_t comma = schemes.find (',', start);
-	    const std::string id = schemes.substr (
-		start, comma == std::string::npos ? std::string::npos : comma - start
-	    );
+	    const std::string id
+		= schemes.substr (start, comma == std::string::npos ? std::string::npos : comma - start);
 	    if (!id.empty ()) {
 		// Keep flags in sync with SubprocessApp::OnRegisterCustomSchemes.
 		registrar->AddCustomScheme (
-		    "wp" + id,
-		    CEF_SCHEME_OPTION_STANDARD | CEF_SCHEME_OPTION_SECURE | CEF_SCHEME_OPTION_FETCH_ENABLED
+		    "wp" + id, CEF_SCHEME_OPTION_STANDARD | CEF_SCHEME_OPTION_SECURE | CEF_SCHEME_OPTION_FETCH_ENABLED
 		);
 	    }
 	    if (comma == std::string::npos) {
@@ -63,8 +64,34 @@ private:
     IMPLEMENT_REFCOUNTING (EarlyCefSubprocessApp);
 };
 
+static bool controlInvocation (int argc, char* argv[], std::vector<std::string>& args) {
+    if (argc <= 0) {
+	return false;
+    }
+    std::string program = argv[0];
+    if (const auto slash = program.find_last_of ('/'); slash != std::string::npos) {
+	program = program.substr (slash + 1);
+    }
+    int start = 0;
+    if (program == "lwpectl") {
+	start = 1;
+    } else if (argc > 1 && std::string (argv[1]) == "ctl") {
+	start = 2;
+    } else {
+	return false;
+    }
+    for (int i = start; i < argc; ++i) {
+	args.emplace_back (argv[i]);
+    }
+    return true;
+}
+
 int main (int argc, char* argv[]) {
     try {
+	std::vector<std::string> controlArgs;
+	if (controlInvocation (argc, argv, controlArgs)) {
+	    return WallpaperEngine::Application::RuntimeControl::runClient (controlArgs);
+	}
 	// Hand off to CEF immediately for Chromium child processes.
 	{
 	    const CefMainArgs main_args (argc, argv);

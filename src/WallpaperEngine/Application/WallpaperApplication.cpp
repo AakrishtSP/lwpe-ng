@@ -77,6 +77,8 @@ WallpaperApplication::WallpaperApplication (ApplicationContext& context) : m_con
     this->initializePlaylists ();
 }
 
+WallpaperApplication::~WallpaperApplication () = default;
+
 void WallpaperApplication::initializeSubsystems () {
     // initialize player dbus (update every 2 seconds); without a session bus, run without media information
     m_mediaSource = WallpaperEngine::Media::DBusMediaSource::createOrFallback (std::chrono::milliseconds (2000));
@@ -933,6 +935,15 @@ void WallpaperApplication::setupOpenGLDebugging () {
 }
 
 void WallpaperApplication::setup () {
+    if (!this->m_context.settings.screenshot.take && !this->m_context.settings.general.onlyListProperties) {
+	this->m_controlServer = std::make_unique<RuntimeControl::Server> (this->m_context);
+	std::string error;
+	if (!this->m_controlServer->start (error)) {
+	    sLog.error ("Cannot start runtime control server: ", error);
+	    this->m_controlServer.reset ();
+	}
+    }
+
     this->setupOutput ();
     this->setupAudio ();
     this->prepareOutputs ();
@@ -965,6 +976,15 @@ void WallpaperApplication::setup () {
 void WallpaperApplication::render () {
     static time_t seconds;
     static struct tm* timeinfo;
+
+    if (this->m_controlServer != nullptr) {
+	this->m_controlServer->poll ();
+    }
+    const auto configNow = std::chrono::steady_clock::now ();
+    if (configNow - this->m_lastConfigCheck >= std::chrono::milliseconds (250)) {
+	this->m_lastConfigCheck = configNow;
+	this->m_context.checkConfigFileChanged ();
+    }
 
     if (this->m_isPaused) {
 	// restart the playback clock baseline after the pause instead of jumping forward by the pause duration
@@ -1012,17 +1032,12 @@ void WallpaperApplication::render () {
 
 	// keep track of the previous frame's time
 	g_TimeLast = g_Time;
-	// calculate the current time value, optionally scaled by --playback-rate
+	// calculate the current time value, scaled by playback_rate (live-updatable)
 	const double renderTime = static_cast<double> (m_videoDriver->getRenderTime ());
 	const double playbackRate = static_cast<double> (this->m_context.settings.render.playbackRate);
-	if (playbackRate == 1.0) {
-	    this->m_lastRenderTime = -1.0;
-	    g_Time = static_cast<float> (renderTime);
-	} else {
-	    g_Time = static_cast<float> (WallpaperEngine::Render::VisualEffects::advancePlaybackClock (
-		this->m_playbackTime, this->m_lastRenderTime, renderTime, playbackRate
-	    ));
-	}
+	g_Time = static_cast<float> (WallpaperEngine::Render::VisualEffects::advancePlaybackClock (
+	    this->m_playbackTime, this->m_lastRenderTime, renderTime, playbackRate
+	));
 	// update audio recorder
 	m_audioDriver->update ();
 	// update the media source

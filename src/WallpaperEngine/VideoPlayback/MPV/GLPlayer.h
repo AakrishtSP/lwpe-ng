@@ -44,6 +44,7 @@ public:
     void setMuted ();
     void clearMuted ();
     void setVolume (double volume);
+    void setPlaybackRate (double rate);
     void setPaused ();
     void clearPaused ();
 

@@ -31,6 +31,23 @@ public:
      */
     void loadSettingsFromArgv ();
 
+    /** Sync live engine state from runtime settings. */
+    void syncRuntimeState ();
+
+    /** Reload runtime settings from the config file. */
+    bool reloadRuntimeConfig (std::string& error);
+
+    /** Write current runtime settings back to the config file. */
+    bool saveRuntimeConfig (std::string& error);
+
+    /** Poll the config file mtime and reload runtime settings when it changes. */
+    bool checkConfigFileChanged ();
+
+    [[nodiscard]] const std::filesystem::path& getConfigPath () const { return this->m_configPath; }
+
+    /** Resolve a background id or path to the actual directory. */
+    static std::filesystem::path translateBackground (const std::string& bgIdOrPath);
+
     enum WINDOW_MODE {
 	/** Default window mode */
 	NORMAL_WINDOW = 0,
@@ -88,6 +105,8 @@ public:
 	    bool disableParticles;
 	    /** The path to the assets folder */
 	    std::filesystem::path assets;
+	    /** Optional Unix socket path used for runtime control (lwpectl) */
+	    std::string controlSocket;
 	    /** Background to load (provided as the final argument) as fallback for multi-screen setups */
 	    std::filesystem::path defaultBackground;
 	    /** The backgrounds specified for different screens */
@@ -236,6 +255,7 @@ public:
             .onlyListProperties = false,
             .dumpStructure = false,
             .assets = "",
+            .controlSocket = "",
             .defaultBackground = "",
             .screenBackgrounds = {},
             .properties = {},
@@ -329,14 +349,6 @@ private:
      */
     void validateScreenshot () const;
 
-    /**
-     * Validates a background parameter and returns the real bgIdOrPath to it
-     *
-     * @param bgIdOrPath
-     * @return
-     */
-    static std::filesystem::path translateBackground (const std::string& bgIdOrPath);
-
     void loadPlaylistsFromConfig ();
     std::filesystem::path resolvePlaylistItemPath (const std::string& raw) const;
     std::filesystem::path configFilePath () const;
@@ -350,7 +362,18 @@ private:
     void registerPlaylist (PlaylistDefinition&& definition);
     [[nodiscard]] const PlaylistDefinition& getPlaylistFromConfig (const std::string& name);
 
+    void resolveConfigPathFromArgv ();
+    bool loadConfigFile (bool allowStartupOnly, bool logMissing);
+    void clearConfigScreensFromConfig ();
+    void updateConfigMtime ();
+
     std::map<std::string, PlaylistDefinition> m_configPlaylists;
     bool m_loadedConfigPlaylists = false;
+    std::filesystem::path m_configPath;
+    bool m_configEnabled = true;
+    bool m_configExplicit = false;
+    bool m_configHasMonitorEntries = false;
+    bool m_configMtimeValid = false;
+    std::filesystem::file_time_type m_configMtime {};
 };
 } // namespace WallpaperEngine::Application
