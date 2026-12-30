@@ -1,5 +1,6 @@
 #include "ScriptableObjectAdapter.h"
 
+#include <string_view>
 #include <utility>
 
 #include "WallpaperEngine/Data/Utils/ScopeGuard.h"
@@ -42,6 +43,10 @@ JSValue scriptableobject_property_get (JSContext* ctx, JSValueConst obj_val, JSA
 	// find the property inside, otherwise return undefined
 	auto& property = container->object.getProperty (name);
 
+	if (std::string_view (name) == "angles") {
+	    return container->adapter.getEngine ().dynamicToJsDegrees (property);
+	}
+
 	return container->adapter.getEngine ().dynamicToJs (property);
     } catch (const std::exception& e) {
 	return JS_UNDEFINED;
@@ -69,7 +74,11 @@ int scriptableobject_property_set (
 
     try {
 	auto& property = container->object.getProperty (name);
-	container->adapter.getEngine ().updateDynamicValue (property, val);
+	if (std::string_view (name) == "angles") {
+	    container->adapter.getEngine ().updateAngleValue (property, val);
+	} else {
+	    container->adapter.getEngine ().updateDynamicValue (property, val);
+	}
     } catch (const std::exception& e) {
 	sLog.error ("ScriptableObject property set '", name, "': ", e.what ());
     }

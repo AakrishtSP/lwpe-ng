@@ -5,6 +5,8 @@
 #include "Modules/MathModule.h"
 #include "Modules/ScriptModule.h"
 #include "ScriptPropertiesObject.h"
+#include "ScriptSource.h"
+#include "ScriptValue.h"
 #include "ScriptableObject.h"
 #include "WallpaperEngine/Audio/AudioContext.h"
 #include "WallpaperEngine/Audio/Drivers/Recorders/PlaybackRecorder.h"
@@ -106,6 +108,69 @@ JSValue ScriptEngine::dynamicToJs (DynamicValue& value) const {
     }
 }
 
+JSValue ScriptEngine::dynamicToJsDegrees (DynamicValue& value) const {
+    if (value.getType () == DynamicValue::Vec3) {
+	DynamicValue degrees (value.getVec3 () * kRadiansToDegrees);
+	return this->m_adapters.vec3->instantiate (degrees, true);
+    }
+    return this->dynamicToJs (value);
+}
+
+bool ScriptEngine::updateAngleValue (DynamicValue& target, JSValueConst source) {
+    if (!this->m_context || JS_IsException (source)) {
+	return false;
+    }
+
+    const int tag = JS_VALUE_GET_TAG (source);
+    double value = 0.0;
+
+    if (tag == JS_TAG_INT || JS_TAG_IS_FLOAT64 (tag)) {
+	JS_ToFloat64 (this->m_context, &value, source);
+	target.update (glm::vec3 (static_cast<float> (value) * kDegreesToRadians), DynamicValue::UpdateSource::Script);
+	return true;
+    }
+
+    if (tag == JS_TAG_OBJECT) {
+	JSContext* ctx = this->m_context;
+	JSValue x = JS_GetPropertyStr (ctx, source, "x");
+	JSValue y = JS_GetPropertyStr (ctx, source, "y");
+	JSValue z = JS_GetPropertyStr (ctx, source, "z");
+	ScopeGuard guard ([=] {
+	    JS_FreeValue (ctx, x);
+	    JS_FreeValue (ctx, y);
+	    JS_FreeValue (ctx, z);
+	});
+
+	const glm::vec3 currentDegrees = target.getVec3 () * kRadiansToDegrees;
+	double xVal = currentDegrees.x, yVal = currentDegrees.y, zVal = currentDegrees.z;
+
+	if (JS_IsNumber (x)) {
+	    JS_ToFloat64 (ctx, &xVal, x);
+	}
+	if (JS_IsNumber (y)) {
+	    JS_ToFloat64 (ctx, &yVal, y);
+	}
+	if (JS_IsNumber (z)) {
+	    JS_ToFloat64 (ctx, &zVal, z);
+	}
+
+	if (!JS_IsNumber (x) && !JS_IsNumber (y) && !JS_IsNumber (z)) {
+	    return false;
+	}
+
+	target.update (
+	    glm::vec3 (
+		static_cast<float> (xVal) * kDegreesToRadians, static_cast<float> (yVal) * kDegreesToRadians,
+		static_cast<float> (zVal) * kDegreesToRadians
+	    ),
+	    DynamicValue::UpdateSource::Script
+	);
+	return true;
+    }
+
+    return false;
+}
+
 bool ScriptEngine::updateDynamicValue (DynamicValue& target, JSValueConst source) {
     if (!this->m_context || JS_IsException (source)) {
 	return false;
@@ -123,14 +188,14 @@ bool ScriptEngine::updateDynamicValue (DynamicValue& target, JSValueConst source
     }
 
     if (tag == JS_TAG_INT) {
-	target.update (JS_VALUE_GET_INT (source), DynamicValue::UpdateSource::Script);
+	applyScriptNumber (target, static_cast<double> (JS_VALUE_GET_INT (source)));
 	return true;
     }
 
     if (JS_TAG_IS_FLOAT64 (tag)) {
 	double value = 0.0;
 	JS_ToFloat64 (this->m_context, &value, source);
-	target.update (static_cast<float> (value), DynamicValue::UpdateSource::Script);
+	applyScriptNumber (target, value);
 	return true;
     }
 
@@ -171,15 +236,37 @@ bool ScriptEngine::updateDynamicValue (DynamicValue& target, JSValueConst source
 	    JS_ToFloat64 (ctx, &wVal, w);
 	}
 
-	if (!JS_IsNumber (z)) {
-	    target.update (glm::vec2 (xVal, yVal), DynamicValue::UpdateSource::Script);
-	} else if (!JS_IsNumber (w)) {
-	    target.update (glm::vec3 (xVal, yVal, zVal), DynamicValue::UpdateSource::Script);
-	} else {
-	    target.update (glm::vec4 (xVal, yVal, zVal, wVal), DynamicValue::UpdateSource::Script);
+	switch (target.getType ()) {
+	    case DynamicValue::Vec2:
+		target.update (glm::vec2 (xVal, yVal), DynamicValue::UpdateSource::Script);
+		return true;
+	    case DynamicValue::Vec4:
+		if (!JS_IsNumber (w)) {
+		    wVal = target.getVec4 ().w;
+		}
+		target.update (glm::vec4 (xVal, yVal, zVal, wVal), DynamicValue::UpdateSource::Script);
+		return true;
+	    case DynamicValue::Float:
+		target.update (static_cast<float> (xVal), DynamicValue::UpdateSource::Script);
+		return true;
+	    case DynamicValue::Int:
+		target.update (static_cast<int> (xVal), DynamicValue::UpdateSource::Script);
+		return true;
+	    case DynamicValue::Boolean:
+		target.update (xVal != 0.0, DynamicValue::UpdateSource::Script);
+		return true;
+	    default:
+		if (JS_IsNumber (z)) {
+		    if (JS_IsNumber (w)) {
+			target.update (glm::vec4 (xVal, yVal, zVal, wVal), DynamicValue::UpdateSource::Script);
+		    } else {
+			target.update (glm::vec3 (xVal, yVal, zVal), DynamicValue::UpdateSource::Script);
+		    }
+		} else {
+		    target.update (glm::vec2 (xVal, yVal), DynamicValue::UpdateSource::Script);
+		}
+		return true;
 	}
-
-	return true;
     }
 
     return false;
@@ -282,11 +369,6 @@ ScriptEngine::~ScriptEngine () {
 
     JS_FreeValue (this->m_context, this->m_globalThis);
 
-    this->m_adapters.vec4.reset ();
-    this->m_adapters.vec3.reset ();
-    this->m_adapters.vec2.reset ();
-    this->m_adapters.object.reset ();
-
     this->m_consoleObject.reset ();
     this->m_engineObject.reset ();
     this->m_inputObject.reset ();
@@ -295,12 +377,31 @@ ScriptEngine::~ScriptEngine () {
     this->m_modules.clear ();
     this->m_scriptModules.clear ();
 
+    // The vector adapters own JSValues but must stay alive until JS_FreeRuntime runs the
+    // finalizers of temporal vector instances, which call back into adapter.free().
+    if (this->m_adapters.vec4) {
+	this->m_adapters.vec4->releaseJsValues ();
+    }
+    if (this->m_adapters.vec3) {
+	this->m_adapters.vec3->releaseJsValues ();
+    }
+    if (this->m_adapters.vec2) {
+	this->m_adapters.vec2->releaseJsValues ();
+    }
+
     if (this->m_context) {
 	JS_FreeContext (this->m_context);
+	this->m_context = nullptr;
     }
     if (this->m_runtime) {
 	JS_FreeRuntime (this->m_runtime);
+	this->m_runtime = nullptr;
     }
+
+    this->m_adapters.vec4.reset ();
+    this->m_adapters.vec3.reset ();
+    this->m_adapters.vec2.reset ();
+    this->m_adapters.object.reset ();
 }
 
 /// Helper to check for and log JS exceptions
@@ -375,17 +476,7 @@ ScriptLayerHandle ScriptEngine::createLayerScript (
 
     // Same stripping logic as evaluate(): WE scripts come as ES6 modules but
     // QuickJS is easier to drive as plain script evaluation.
-    std::string body = scriptSource;
-    size_t pos;
-    while ((pos = body.find ("'use strict';")) != std::string::npos) {
-	body.erase (pos, 13);
-    }
-    while ((pos = body.find ("\"use strict\";")) != std::string::npos) {
-	body.erase (pos, 13);
-    }
-    while ((pos = body.find ("export ")) != std::string::npos) {
-	body.erase (pos, 7);
-    }
+    const std::string body = stripEsModuleSyntax (scriptSource);
 
     // The IIFE gives every layer its own closure for top-level vars and
     // functions, so two layers that both define `function update()` or a
@@ -399,12 +490,14 @@ ScriptLayerHandle ScriptEngine::createLayerScript (
 	<< "  var __id = " << id << ";\n"
 	<< "  var __props = Object.assign({}, globalThis.__layerSeedProps || {});\n"
 	<< "  var thisLayer = { text: String(globalThis.__layerSeedText || '') };\n"
+	<< "  var thisObject = thisLayer;\n"
 	<< "  var thisScene = {\n"
 	<< "    get time()        { var c = globalThis.__sceneCtx; return c ? c.time : 0; },\n"
 	<< "    get currentTime() { var c = globalThis.__sceneCtx; return c ? c.time : 0; },\n"
 	<< "    get dt()          { var c = globalThis.__sceneCtx; return c ? c.dt   : 0; },\n"
 	<< "    get fps()         { var c = globalThis.__sceneCtx; return c ? c.fps  : 60; },\n"
 	<< "  };\n"
+	<< "  var scene = thisScene;\n"
 	// Minimal WE `engine` shim. Real Wallpaper Engine exposes a broad API
 	// (media events, audio buffer, user input); we provide just enough for
 	// the common built-in text scripts to run without ReferenceError.
@@ -413,13 +506,18 @@ ScriptLayerHandle ScriptEngine::createLayerScript (
 	<< "    frametime: { get: function() { var c = globalThis.__sceneCtx; return c ? c.dt : 0; }, enumerable: true },\n"
 	<< "    time:      { get: function() { var c = globalThis.__sceneCtx; return c ? c.time : 0; }, enumerable: true },\n"
 	<< "  });\n"
+	<< "  function __propDefault(o) {\n"
+	<< "    if (o && Object.prototype.hasOwnProperty.call(o, 'value')) return o.value;\n"
+	<< "    if (o && o.options && o.options.length) return o.options[0].value;\n"
+	<< "    return undefined;\n"
+	<< "  }\n"
 	<< "  function createScriptProperties() {\n"
 	<< "    var builder = {\n"
-	<< "      addSlider:   function(o){ if (!(o.name in __props)) __props[o.name] = o.value; return builder; },\n"
-	<< "      addCheckbox: function(o){ if (!(o.name in __props)) __props[o.name] = o.value; return builder; },\n"
-	<< "      addCombo:    function(o){ if (!(o.name in __props)) __props[o.name] = o.value; return builder; },\n"
-	<< "      addColor:    function(o){ if (!(o.name in __props)) __props[o.name] = o.value; return builder; },\n"
-	<< "      addText:     function(o){ if (!(o.name in __props)) __props[o.name] = o.value; return builder; },\n"
+	<< "      addSlider:   function(o){ if (!(o.name in __props)) __props[o.name] = __propDefault(o); return builder; },\n"
+	<< "      addCheckbox: function(o){ if (!(o.name in __props)) __props[o.name] = __propDefault(o); return builder; },\n"
+	<< "      addCombo:    function(o){ if (!(o.name in __props)) __props[o.name] = __propDefault(o); return builder; },\n"
+	<< "      addColor:    function(o){ if (!(o.name in __props)) __props[o.name] = __propDefault(o); return builder; },\n"
+	<< "      addText:     function(o){ if (!(o.name in __props)) __props[o.name] = __propDefault(o); return builder; },\n"
 	<< "      finish:      function(){ return __props; }\n"
 	<< "    };\n"
 	<< "    return builder;\n"
@@ -464,6 +562,69 @@ ScriptLayerHandle ScriptEngine::createLayerScript (
 
     this->m_layerInitialized[id] = false;
     return id;
+}
+
+void ScriptEngine::tickObjectScript (
+    ScriptLayerHandle handle, DynamicValue& value, bool angleDegrees, double time, double deltaTime, double fps
+) {
+    if (!this->m_context || handle == kInvalidLayerHandle) {
+	return;
+    }
+    JSContext* ctx = this->m_context;
+    JSValue globalObj = JS_GetGlobalObject (ctx);
+
+    JSValue sceneCtx = JS_NewObject (ctx);
+    JS_SetPropertyStr (ctx, sceneCtx, "time", JS_NewFloat64 (ctx, time));
+    JS_SetPropertyStr (ctx, sceneCtx, "dt", JS_NewFloat64 (ctx, deltaTime));
+    JS_SetPropertyStr (ctx, sceneCtx, "fps", JS_NewFloat64 (ctx, fps));
+    JS_SetPropertyStr (ctx, globalObj, "__sceneCtx", sceneCtx);
+
+    JSValue layers = JS_GetPropertyStr (ctx, globalObj, "__textLayers");
+    JSValue layerObj = JS_GetPropertyUint32 (ctx, layers, static_cast<uint32_t> (handle));
+    JS_FreeValue (ctx, layers);
+
+    if (JS_IsUndefined (layerObj) || JS_IsNull (layerObj)) {
+	JS_FreeValue (ctx, layerObj);
+	JS_FreeValue (ctx, globalObj);
+	return;
+    }
+
+    auto callHook = [&] (const char* prop, const char* tag) {
+	JSValue fn = JS_GetPropertyStr (ctx, layerObj, prop);
+	if (!JS_IsFunction (ctx, fn)) {
+	    JS_FreeValue (ctx, fn);
+	    return;
+	}
+
+	JSValue arg = angleDegrees ? this->dynamicToJsDegrees (value) : this->dynamicToJs (value);
+	JSValue ret = JS_Call (ctx, fn, layerObj, 1, &arg);
+	JS_FreeValue (ctx, arg);
+	JS_FreeValue (ctx, fn);
+
+	if (JS_IsException (ret)) {
+	    logJSException (ctx, tag);
+	    JS_FreeValue (ctx, ret);
+	    return;
+	}
+	if (!JS_IsUndefined (ret)) {
+	    if (angleDegrees) {
+		this->updateAngleValue (value, ret);
+	    } else {
+		this->updateDynamicValue (value, ret);
+	    }
+	}
+	JS_FreeValue (ctx, ret);
+    };
+
+    auto it = this->m_layerInitialized.find (handle);
+    if (it != this->m_layerInitialized.end () && !it->second) {
+	callHook ("_init", "layer.init");
+	it->second = true;
+    }
+    callHook ("_tick", "layer.update");
+
+    JS_FreeValue (ctx, layerObj);
+    JS_FreeValue (ctx, globalObj);
 }
 
 void ScriptEngine::tickLayer (ScriptLayerHandle handle, double time, double deltaTime, double fps) {
@@ -697,17 +858,7 @@ ScriptLayerHandle ScriptEngine::createObjectScript (
 
     // Same stripping logic as evaluate(): WE scripts come as ES6 modules but
     // QuickJS is easier to drive as plain script evaluation.
-    std::string body = source;
-    size_t pos;
-    while ((pos = body.find ("'use strict';")) != std::string::npos) {
-	body.erase (pos, 13);
-    }
-    while ((pos = body.find ("\"use strict\";")) != std::string::npos) {
-	body.erase (pos, 13);
-    }
-    while ((pos = body.find ("export ")) != std::string::npos) {
-	body.erase (pos, 7);
-    }
+    const std::string body = stripEsModuleSyntax (source);
 
     std::ostringstream wrapper;
     wrapper
@@ -716,18 +867,25 @@ ScriptLayerHandle ScriptEngine::createObjectScript (
 	<< "  var __scriptProps = Object.assign({}, globalThis.__objectSeedProps || {});\n"
 	<< "  var __sceneCtx = globalThis.__sceneCtx;\n"
 	<< "  var thisLayer = globalThis.__objectSeedLayer;\n"
+	<< "  var thisObject = thisLayer;\n"
 	<< "  var thisScene = globalThis.thisScene;\n"
+	<< "  var scene = thisScene;\n"
 	<< "  var engine = Object.create(globalThis.engine || null, {\n"
 	<< "    frametime: { get: function() { var c = globalThis.__sceneCtx; return c ? c.dt : 0; }, enumerable: true },\n"
 	<< "    time:      { get: function() { var c = globalThis.__sceneCtx; return c ? c.time : 0; }, enumerable: true },\n"
 	<< "  });\n"
+	<< "  function __propDefault(o) {\n"
+	<< "    if (o && Object.prototype.hasOwnProperty.call(o, 'value')) return o.value;\n"
+	<< "    if (o && o.options && o.options.length) return o.options[0].value;\n"
+	<< "    return undefined;\n"
+	<< "  }\n"
 	<< "  function createScriptProperties() {\n"
 	<< "    var builder = {\n"
-	<< "      addSlider:   function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = o.value; return builder; },\n"
-	<< "      addCheckbox: function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = o.value; return builder; },\n"
-	<< "      addCombo:    function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = o.value; return builder; },\n"
-	<< "      addColor:    function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = o.value; return builder; },\n"
-	<< "      addText:     function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = o.value; return builder; },\n"
+	<< "      addSlider:   function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = __propDefault(o); return builder; },\n"
+	<< "      addCheckbox: function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = __propDefault(o); return builder; },\n"
+	<< "      addCombo:    function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = __propDefault(o); return builder; },\n"
+	<< "      addColor:    function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = __propDefault(o); return builder; },\n"
+	<< "      addText:     function(o){ if (!(o.name in __scriptProps)) __scriptProps[o.name] = __propDefault(o); return builder; },\n"
 	<< "      finish:      function(){ return __scriptProps; }\n"
 	<< "    };\n"
 	<< "    return builder;\n"
@@ -737,9 +895,9 @@ ScriptLayerHandle ScriptEngine::createObjectScript (
 	<< "  globalThis.__textLayers[__id] = {\n"
 	<< "    thisLayer: thisLayer,\n"
 	<< "    thisScene: thisScene,\n"
-	<< "    _init:    (typeof init    === 'function') ? function(){ init(); } : null,\n"
+	<< "    _init:    (typeof init    === 'function') ? function(v){ return init(v); } : null,\n"
 	<< "    _destroy: (typeof destroy === 'function') ? function(){ destroy(); } : null,\n"
-	<< "    _tick:    (typeof update  === 'function') ? function(){ update(); } : null,\n"
+	<< "    _tick:    (typeof update  === 'function') ? function(v){ return update(v); } : null,\n"
 	<< "    mediaPropertiesChanged: (typeof mediaPropertiesChanged === 'function') ? mediaPropertiesChanged : null,\n"
 	<< "    mediaPlaybackChanged:   (typeof mediaPlaybackChanged   === 'function') ? mediaPlaybackChanged   : null,\n"
 	<< "    mediaTimelineChanged:   (typeof mediaTimelineChanged   === 'function') ? mediaTimelineChanged   : null,\n"
@@ -766,7 +924,9 @@ ScriptLayerHandle ScriptEngine::createObjectScript (
     return id;
 }
 
-void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentValue, ScriptableObject& object) {
+void ScriptEngine::queueScript (
+    const std::string& key, DynamicValue& currentValue, ScriptableObject& object, bool angleDegrees
+) {
     const auto source = currentValue.getScriptSource ();
 
     if (!source.has_value ()) {
@@ -787,6 +947,7 @@ void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentVal
 	LoadedModule {
 	    .value = currentValue,
 	    .handle = handle,
+	    .angleDegrees = angleDegrees,
 	}
     );
 }
@@ -803,7 +964,7 @@ void ScriptEngine::tick () {
 
     // run all SceneScript update methods
     for (const auto& module : this->m_scriptModules | std::views::values) {
-	this->tickLayer (module.handle, g_Time, deltaTime, fps);
+	this->tickObjectScript (module.handle, module.value, module.angleDegrees, g_Time, deltaTime, fps);
     }
 }
 

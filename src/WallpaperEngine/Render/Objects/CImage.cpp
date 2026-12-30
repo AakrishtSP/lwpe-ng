@@ -1,5 +1,6 @@
 #include "CImage.h"
 #include "BasePassCache.h"
+#include "CompositeSize.h"
 
 #include "CRenderable.h"
 
@@ -218,15 +219,12 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
 
     // Composite at the rendered pixel density (the scene renders at the output resolution; the
     // authored image size is in scene units, which can be thousands of pixels larger)
-    glm::vec2 compositeSize = size;
     const auto& camera = scene.getCamera ();
-    if (scene.getRenderWidth () > 0 && scene.getRenderHeight () > 0 && camera.getVisibleWidth () > 0.0f
-	&& camera.getVisibleHeight () > 0.0f) {
-	const float scaleX = scene.getRenderWidth () / camera.getVisibleWidth ();
-	const float scaleY = scene.getRenderHeight () / camera.getVisibleHeight ();
-	compositeSize.x = std::max (1.0f, std::round (size.x * scaleX));
-	compositeSize.y = std::max (1.0f, std::round (size.y * scaleY));
-    }
+    const glm::vec2 compositeSize = computeImageCompositeSize (
+	size, scale, scene.getRenderWidth (), scene.getRenderHeight (), camera.getVisibleWidth (),
+	camera.getVisibleHeight ()
+    );
+    this->m_compositeSize = compositeSize;
 
     this->m_currentMainFBO = this->m_mainFBO = scene.create (
 	nameA.str (), TextureFormat_ARGB8888, this->m_texture->getFlags (), 1, { compositeSize.x, compositeSize.y },
@@ -1206,7 +1204,7 @@ void CImage::setup () {
 
 	    // create all the fbos for this effect
 	    for (const auto& fbo : cur->effect->fbos) {
-		fboProvider->create (*fbo, this->m_texture->getFlags (), this->getSize ());
+		fboProvider->create (*fbo, this->m_texture->getFlags (), this->m_compositeSize);
 	    }
 
 	    // TODO: MAKE USE OF ZIP OPERATOR IN BOOST? WAY OVERKILL JUST FOR THIS...
@@ -1313,7 +1311,11 @@ void CImage::setup () {
                 {"BLENDMODE", this->m_image.colorBlendMode->value->getInt()},
             },
             .constants = {},
-            .textures = {},
+            // Screen sample must come from a scene snapshot: binding _rt_FullFrameBuffer while
+            // rendering the final pass into that same FBO creates a feedback loop.
+            .textures = {
+                { 4, "_rt_LweSceneSnapshot" },
+            },
         });
 
 	this->m_passes.push_back (new CPass (
@@ -1549,6 +1551,10 @@ void CImage::render () {
 
     glPushDebugGroup (GL_DEBUG_SOURCE_APPLICATION, 0, -1, str.c_str ());
 #endif /* DEBUG */
+
+    if (this->m_materials.colorBlending.material != nullptr) {
+	this->getScene ().captureSceneSnapshot ();
+    }
 
     bool skipBasePass = false;
     if (this->m_basePassCacheable && this->m_basePassCached && this->m_passes[0] != nullptr) {

@@ -62,13 +62,17 @@ WallpaperEngine::Data::Builders::ColorBuilder::parse (const std::string& value, 
 	throw std::invalid_argument ("Invalid color value");
     }
 
-    // 0-255 integers unless a value the color uses is written as a decimal; a vec4
-    // ignores values past the fourth, so a decimal point there doesn't count
+    // Values without a decimal point can be either 0-1 floats (project property
+    // colors commonly serialize white as "1 1 1") or 0-255 integers (shader/effect
+    // colors). Treat as integers only when a component is actually above 1.
     if (!VectorBuilder::hasDecimalPoint (value, vectorSize)) {
 	const auto final = vectorSize == 3 ? glm::ivec4 (VectorBuilder::parse<glm::ivec3> (value), alpha * 255)
 					   : VectorBuilder::parse<glm::ivec4> (value);
+	const int maximum = std::max ({ final.r, final.g, final.b });
 
-	return { final.r / 255.0f, final.g / 255.0f, final.b / 255.0f, final.a / 255.0f };
+	if (maximum > 1) {
+	    return { final.r / 255.0f, final.g / 255.0f, final.b / 255.0f, final.a / 255.0f };
+	}
     }
 
     return Model::Color (

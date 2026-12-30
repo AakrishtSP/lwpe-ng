@@ -165,6 +165,7 @@ private:
     glm::vec4 m_pos = {};
     glm::vec3 m_sceneCenter = {};
     glm::vec2 m_size = {};
+    glm::vec2 m_compositeSize = {};
 
     // Last transform/geometry state uploaded to the GPU; skips glBufferData churn when
     // SceneScript layers update with unchanged values

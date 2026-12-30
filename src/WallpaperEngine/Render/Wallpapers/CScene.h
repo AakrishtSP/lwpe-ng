@@ -61,6 +61,7 @@ public:
     void invalidateRefractSnapshot ();
     void captureRefractSnapshot ();
     [[nodiscard]] std::shared_ptr<CFBO> getRefractSnapshot ();
+    void captureSceneSnapshot ();
 
     /**
      * @return Index of the object in the render order, or -1 when it is not part of the scene
@@ -107,6 +108,7 @@ private:
     std::shared_ptr<const CFBO> _rt_shadowAtlas = nullptr;
     std::shared_ptr<CFBO> m_refractSnapshot = nullptr;
     bool m_refractSnapshotValid = false;
+    std::shared_ptr<CFBO> m_sceneSnapshot = nullptr;
     int m_renderWidth = 0;
     int m_renderHeight = 0;
 };

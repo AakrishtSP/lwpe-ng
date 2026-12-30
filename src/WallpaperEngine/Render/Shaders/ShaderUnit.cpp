@@ -704,6 +704,54 @@ void ShaderUnit::linkToUnit (const ShaderUnit* unit) { this->m_link = unit; }
 
 const ShaderUnit* ShaderUnit::getLinkedUnit () const { return this->m_link; }
 
+std::string ShaderUnit::applyFragmentVaryingMutationCompatibility (std::string source) const {
+    if (this->m_type != GLSLContext::UnitType_Fragment) {
+	return source;
+    }
+
+    const std::regex declaration (R"(\bvarying\s+(vec[234]|float|int)\s+([A-Za-z_][A-Za-z0-9_]*)\s*;)");
+    std::vector<std::pair<std::string, std::string>> mutated;
+    std::string withoutCommentLines;
+
+    for (size_t start = 0; start <= source.size ();) {
+	const size_t end = source.find ('\n', start);
+	const std::string line = source.substr (start, end == std::string::npos ? std::string::npos : end - start);
+	const size_t first = line.find_first_not_of (" \t\r");
+	if (first != std::string::npos && line.compare (first, 2, "//") != 0) {
+	    withoutCommentLines += line;
+	}
+	withoutCommentLines += '\n';
+	if (end == std::string::npos) {
+	    break;
+	}
+	start = end + 1;
+    }
+
+    for (std::sregex_iterator it (source.begin (), source.end (), declaration), end; it != end; ++it) {
+	const std::string type = (*it)[1].str ();
+	const std::string name = (*it)[2].str ();
+	const std::regex assignment ("\\b" + name + "\\s*(?:\\.\\w+\\s*)?(?:[+\\-*/]?=(?!=))");
+	if (std::regex_search (withoutCommentLines, assignment)) {
+	    mutated.emplace_back (type, name);
+	}
+    }
+
+    const std::regex mainRegex (R"(\bvoid\s+main\s*\([^)]*\)\s*\{)");
+    for (const auto& [type, name] : mutated) {
+	const std::regex declarationRegex ("\\bvarying\\s+" + type + "\\s+" + name + "\\s*;");
+	source = std::regex_replace (source, declarationRegex, "in " + type + " " + name + "_in;");
+
+	const auto mainIt = std::sregex_iterator (source.begin (), source.end (), mainRegex);
+	if (mainIt == std::sregex_iterator ()) {
+	    continue;
+	}
+	const size_t position = mainIt->position () + mainIt->length ();
+	source.insert (position, "\n\t" + type + " " + name + " = " + name + "_in;");
+    }
+
+    return source;
+}
+
 const std::string& ShaderUnit::compile () {
     if (!this->m_final.empty ()) {
 	return this->m_final;
@@ -773,8 +821,9 @@ const std::string& ShaderUnit::compile () {
     }
 
     // this should be the rest of the shader
-    this->m_final
-	+= this->applyFragmentTexCoordCompatibility (this->applyLinkedVaryingCompatibility (this->m_preprocessed));
+    this->m_final += this->applyFragmentVaryingMutationCompatibility (
+	this->applyFragmentTexCoordCompatibility (this->applyLinkedVaryingCompatibility (this->m_preprocessed))
+    );
 
     // the pass itself handles shader compilation, the unit doesn't have enough information for this step
     return this->m_final;

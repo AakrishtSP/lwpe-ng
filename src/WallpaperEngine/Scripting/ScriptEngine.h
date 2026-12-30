@@ -48,6 +48,7 @@ public:
     struct LoadedModule {
 	DynamicValue& value;
 	ScriptLayerHandle handle;
+	bool angleDegrees = false;
     };
     struct JSObjectAdapters {
 	std::unique_ptr<Adapters::VectorAdapter<4>> vec4;
@@ -66,6 +67,8 @@ public:
     JSValue getGlobalThis () const { return m_globalThis; }
     LoadedModule* getRunningModule () const { return m_runningModule; }
     JSValue dynamicToJs (DynamicValue& value) const;
+    JSValue dynamicToJsDegrees (DynamicValue& value) const;
+    bool updateAngleValue (DynamicValue& target, JSValueConst source);
 
     /**
      * Creates a live audio spectrum object ({left, right, average} arrays) for scripts
@@ -88,7 +91,9 @@ public:
      * @param currentValue The current value to pass to update()
      * @return The modified value from update(), or a copy of currentValue on error
      */
-    void queueScript (const std::string& key, DynamicValue& currentValue, ScriptableObject& object);
+    void queueScript (
+	const std::string& key, DynamicValue& currentValue, ScriptableObject& object, bool angleDegrees = false
+    );
 
     /**
      * Runs a frame tick in the javascript engine. Dispatches any pending events,
@@ -137,6 +142,10 @@ public:
      * Silently no-ops if the handle is invalid.
      */
     void tickLayer (ScriptLayerHandle handle, double time, double deltaTime, double fps);
+    void tickObjectScript (
+	ScriptLayerHandle handle, Data::Model::DynamicValue& value, bool angleDegrees, double time, double deltaTime,
+	double fps
+    );
 
     /**
      * Read the current value of `thisLayer.text` for the given layer.

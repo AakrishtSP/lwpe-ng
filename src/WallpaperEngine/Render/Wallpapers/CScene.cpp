@@ -111,6 +111,10 @@ CScene::CScene (
     const uint32_t targetWidth = static_cast<uint32_t> (m_renderWidth);
     const uint32_t targetHeight = static_cast<uint32_t> (m_renderHeight);
 
+    this->m_sceneSnapshot = this->create (
+	"_rt_LweSceneSnapshot", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { targetWidth, targetHeight },
+	{ targetWidth, targetHeight }
+    );
     this->_rt_shadowAtlas = this->create (
 	"_rt_shadowAtlas", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { targetWidth, targetHeight },
 	{ targetWidth, targetHeight }
@@ -299,7 +303,7 @@ Render::CObject* CScene::dispatchObjectType (const Object& object) {
         renderObject = new CObject (*this, object);
     } else {
 	sLog.error ("Unknown object type, creating placeholder, empty object: ", object.id);
-	renderObject = new CObject (*this, object);
+	renderObject = new Scripting::ScriptableObject (*this, object);
     }
 
     try {
@@ -460,6 +464,23 @@ void CScene::captureRefractSnapshot () {
     glBindFramebuffer (GL_DRAW_FRAMEBUFFER, snapshot->getFramebuffer ());
     glBlitFramebuffer (0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     this->m_refractSnapshotValid = true;
+}
+
+void CScene::captureSceneSnapshot () {
+    if (this->m_sceneSnapshot == nullptr) {
+	return;
+    }
+
+    const auto sceneFBO = this->getFBO ();
+    const GLint sw = static_cast<GLint> (sceneFBO->getRealWidth ());
+    const GLint sh = static_cast<GLint> (sceneFBO->getRealHeight ());
+    const GLint dw = static_cast<GLint> (this->m_sceneSnapshot->getRealWidth ());
+    const GLint dh = static_cast<GLint> (this->m_sceneSnapshot->getRealHeight ());
+
+    glBindFramebuffer (GL_READ_FRAMEBUFFER, sceneFBO->getFramebuffer ());
+    glBindFramebuffer (GL_DRAW_FRAMEBUFFER, this->m_sceneSnapshot->getFramebuffer ());
+    glBlitFramebuffer (0, 0, sw, sh, 0, 0, dw, dh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer (GL_FRAMEBUFFER, sceneFBO->getFramebuffer ());
 }
 
 void CScene::renderFrame (const glm::ivec4& viewport) {

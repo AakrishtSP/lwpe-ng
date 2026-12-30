@@ -393,10 +393,6 @@ template JSValue vector_length<4> (JSContext* ctx, JSValueConst this_val, int ar
 
 template <int components>
 JSValue vector_constructor (JSContext* ctx, JSValueConst new_target, int argc, JSValueConst* argv, int magic) {
-    if (argc == 0) {
-	return JS_EXCEPTION;
-    }
-
     auto it = vectorAdapterInstances<components>.find (magic);
 
     if (it == vectorAdapterInstances<components>.end ()) {
@@ -979,13 +975,20 @@ VectorAdapter<components>::VectorAdapter (ScriptEngine& engine) :
     JS_SetClassProto (this->m_engine.getContext (), this->m_classId, m_prototype);
 }
 
+template <int components> void VectorAdapter<components>::releaseJsValues () {
+    if (!JS_IsUndefined (this->m_constructor)) {
+	JS_FreeValue (this->m_engine.getContext (), this->m_constructor);
+	this->m_constructor = JS_UNDEFINED;
+    }
+    if (!JS_IsUndefined (this->m_prototype)) {
+	JS_FreeValue (this->m_engine.getContext (), this->m_prototype);
+	this->m_prototype = JS_UNDEFINED;
+    }
+}
+
 template <int components> VectorAdapter<components>::~VectorAdapter () {
     vectorAdapterInstances<components>.erase (this->m_instanceId);
-
-    // The constructor and prototype are still owned by this adapter (not by the global or
-    // objects created from it)
-    JS_FreeValue (this->m_engine.getContext (), this->m_constructor);
-    JS_FreeValue (this->m_engine.getContext (), m_prototype);
+    this->releaseJsValues ();
 }
 
 template <int components> JSValue VectorAdapter<components>::instantiate (ScriptableObject& object) {

@@ -48,5 +48,5 @@ void ScriptableObject::registerProperty (const std::string& name, DynamicValue& 
     this->m_properties.erase (name);
     this->m_properties.emplace (name, PropertyEntry { .key = key, .value = value });
 
-    this->getScene ().getScriptEngine ().queueScript (key, value, *this);
+    this->getScene ().getScriptEngine ().queueScript (key, value, *this, name == "angles");
 }

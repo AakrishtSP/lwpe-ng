@@ -104,6 +104,11 @@ TEST_CASE ("Colors parse with a comma and a space between values", "[vector][col
     CHECK_THROWS (ColorBuilder::parse ("0.1,,0.3"));
 }
 
+TEST_CASE ("Colors without decimals default to normalized floats when no channel exceeds one", "[vector][color]") {
+    CHECK (rgba (ColorBuilder::parse ("1 1 1")) == glm::vec4 (1.0f, 1.0f, 1.0f, 1.0f));
+    CHECK (rgba (ColorBuilder::parse ("1 0 0")) == glm::vec4 (1.0f, 0.0f, 0.0f, 1.0f));
+}
+
 TEST_CASE ("Colors pick integers or decimals from the values they use", "[vector][color]") {
     // the fifth value is ignored, so its decimal point doesn't make the color a 0-1 float
     CHECK (rgba (ColorBuilder::parse ("255,0,0,255,0.5")) == glm::vec4 (1.0f, 0.0f, 0.0f, 1.0f));

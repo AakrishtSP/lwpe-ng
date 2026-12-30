@@ -1,4 +1,5 @@
 #include "CText.h"
+#include "TextLayout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -90,10 +91,6 @@ CText::CText (Wallpapers::CScene& scene, const Text& text) :
 }
 
 CText::~CText () {
-    if (m_layerHandle != Scripting::kInvalidLayerHandle) {
-	this->getScene ().getScriptEngine ().destroyLayer (m_layerHandle);
-	m_layerHandle = Scripting::kInvalidLayerHandle;
-    }
     if (m_vbo != 0) {
 	glDeleteBuffers (1, &m_vbo);
     }
@@ -139,10 +136,6 @@ void CText::setup () {
     // Scripted text may have an empty placeholder; use a single space so the
     // glyph texture has non-zero dimensions until the script produces a value.
     rebuildTextureFrom (text.empty () ? std::string (" ") : text);
-
-    if (scripted) {
-	initScriptLayer ();
-    }
 
     m_valid = m_texture != 0 && m_program != 0 && m_vao != 0;
 }
@@ -251,43 +244,51 @@ unsigned int CText::computeEffectivePixelSize (float requested) {
     return static_cast<unsigned int> (std::min (requested, kMaxPixelSize));
 }
 
-void CText::initScriptLayer () {
-    const auto& script = m_text.text->value->getScriptSource ();
+std::vector<CText::TextLine> CText::layoutLines (const std::string& text) const {
+    std::vector<TextLine> lines (1);
+    FT_GlyphSlot slot = m_ftFace->glyph;
 
-    if (!script.has_value ()) {
-	return;
+    for (const uint32_t cp : decodeUtf8 (text)) {
+	if (cp == '\r') {
+	    continue;
+	}
+	if (cp == '\n') {
+	    lines.emplace_back ();
+	    continue;
+	}
+
+	TextLine& line = lines.back ();
+	line.codepoints.push_back (cp);
+
+	if (FT_Load_Char (m_ftFace, static_cast<FT_ULong> (cp), FT_LOAD_RENDER) != 0) {
+	    continue;
+	}
+
+	line.width += slot->advance.x >> 6;
+	line.ascent = std::max (line.ascent, slot->bitmap_top);
+	line.descent = std::max (line.descent, static_cast<int> (slot->bitmap.rows) - slot->bitmap_top);
     }
 
-    m_layerHandle = this->getScene ().getScriptEngine ().createLayerScript (
-	*script, m_text.text->value->getProperties (), m_text.text->value->getString ()
-    );
-
-    if (m_layerHandle == Scripting::kInvalidLayerHandle) {
-	sLog.error ("CText: createLayerScript failed for '", m_text.name, "'");
-    }
+    return lines;
 }
 
 CText::TextExtent CText::measureText (const std::string& text) const {
-    // Measures the text at the face's current pixel size.
-    // penX is 64-bit so a very long line at a huge size can't overflow.
-    FT_GlyphSlot slot = m_ftFace->glyph;
-    int64_t penX = 0;
-    int maxAscent = 0;
-    int maxDescent = 0;
+    // Measures the text at the face's current pixel size. Lines are stacked
+    // using each line's tight ascent+descent box so single-line layout keeps
+    // its previous size.
+    const auto lines = this->layoutLines (text);
+    int64_t maxWidth = 1;
+    int64_t totalHeight = 1;
 
-    for (unsigned char c : text) {
-	if (FT_Load_Char (m_ftFace, static_cast<FT_ULong> (c), FT_LOAD_RENDER) != 0) {
-	    continue;
-	}
-	penX += slot->advance.x >> 6;
-	maxAscent = std::max (maxAscent, slot->bitmap_top);
-	maxDescent = std::max (maxDescent, static_cast<int> (slot->bitmap.rows) - slot->bitmap_top);
+    for (const auto& line : lines) {
+	maxWidth = std::max<int64_t> (maxWidth, line.width);
+	totalHeight += std::max (1, line.ascent + line.descent);
     }
 
     return {
-	static_cast<int> (std::clamp<int64_t> (penX, 1, std::numeric_limits<int>::max ())),
-	std::max (1, maxAscent + maxDescent),
-	maxAscent,
+	static_cast<int> (std::clamp<int64_t> (maxWidth, 1, std::numeric_limits<int>::max ())),
+	static_cast<int> (std::clamp<int64_t> (totalHeight - 1, 1, std::numeric_limits<int>::max ())),
+	lines.empty () ? 0 : lines.front ().ascent,
     };
 }
 
@@ -354,18 +355,34 @@ void blitGlyph (
 std::vector<uint8_t> CText::rasterize (const std::string& text, const TextExtent& extent) const {
     FT_GlyphSlot slot = m_ftFace->glyph;
     std::vector<uint8_t> pixels (static_cast<size_t> (extent.width) * extent.height, 0);
+    const auto lines = this->layoutLines (text);
 
-    int64_t penX = 0;
-    for (unsigned char c : text) {
-	if (FT_Load_Char (m_ftFace, static_cast<FT_ULong> (c), FT_LOAD_RENDER) != 0) {
-	    continue;
+    int64_t y = 0;
+    for (const auto& line : lines) {
+	const int lineHeight = std::max (1, line.ascent + line.descent);
+	const int64_t baseline = y + line.ascent;
+	int64_t startX = 0;
+
+	if (m_text.alignment.find ("left") == std::string::npos
+	    && m_text.alignment.find ("right") == std::string::npos) {
+	    startX = (static_cast<int64_t> (extent.width) - line.width) / 2;
+	} else if (m_text.alignment.find ("right") != std::string::npos) {
+	    startX = static_cast<int64_t> (extent.width) - line.width;
 	}
 
-	blitGlyph (
-	    slot->bitmap, penX + slot->bitmap_left, extent.ascent - slot->bitmap_top, extent.width, extent.height,
-	    pixels
-	);
-	penX += slot->advance.x >> 6;
+	int64_t penX = startX;
+	for (const uint32_t cp : line.codepoints) {
+	    if (FT_Load_Char (m_ftFace, static_cast<FT_ULong> (cp), FT_LOAD_RENDER) != 0) {
+		continue;
+	    }
+
+	    blitGlyph (
+		slot->bitmap, penX + slot->bitmap_left, static_cast<int> (baseline) - slot->bitmap_top, extent.width,
+		extent.height, pixels
+	    );
+	    penX += slot->advance.x >> 6;
+	}
+	y += lineHeight;
     }
 
     return pixels;
@@ -389,8 +406,8 @@ void CText::uploadTexture (int width, int height, const std::vector<uint8_t>& pi
 
 void CText::rebuildTextureFrom (const std::string& text) {
     // Two-pass rasterization: first measure the bounding box, then rasterize
-    // every glyph into a single grayscale bitmap. Phase 1 renders one line —
-    // multi-line wrapping, alignment, and padding come with Phase 2.
+    // every glyph into a single grayscale bitmap. Multi-line text is stacked
+    // top to bottom and aligned within the object's size box.
     //
     // Safe to call repeatedly: GL handles (texture, VAO, VBO) are reused when
     // already allocated, so dynamic/scripted text can regenerate the glyph
@@ -402,15 +419,16 @@ void CText::rebuildTextureFrom (const std::string& text) {
     // capped at kMaxPixelSize, stretch the quad back to the requested size too.
     const float capStretch
 	= m_requestedPixelSize > kMaxPixelSize ? m_requestedPixelSize / static_cast<float> (m_lastPixelSize) : 1.0f;
-    glm::vec2 quadSize
+    const glm::vec2 fullSize
 	= { static_cast<float> (extent.width) * capStretch, static_cast<float> (extent.height) * capStretch };
+    const glm::vec2 anchor = computeTextOrigin (
+	fullSize, m_text.size, m_text.padding, m_text.alignment, m_text.verticalalign
+    );
 
     glm::vec2 kept;
     const bool shrunk = shrinkToTextureLimit (text, extent, kept);
-    // keep the text's start (left and top) where it was and drop the clipped
-    // end; quad y- is the top of the text (see uploadQuadVertices)
-    m_quadOffset = -(quadSize - quadSize * kept) * 0.5f;
-    quadSize *= kept;
+    m_quadOffset = anchor;
+    m_quadSize = fullSize * kept;
     uploadTexture (extent.width, extent.height, rasterize (text, extent));
 
     if (shrunk) {
@@ -418,7 +436,6 @@ void CText::rebuildTextureFrom (const std::string& text) {
     }
 
     m_textureSize = { extent.width, extent.height };
-    m_quadSize = quadSize;
     m_lastRenderedText = text;
 
     uploadQuadVertices ();
@@ -461,22 +478,17 @@ void CText::buildShader () {
 }
 
 void CText::uploadQuadVertices () {
-    // Quad horizontally centered on the origin with its TOP edge at the origin —
-    // WE text boxes anchor at the top and grow downward (clock widgets stack lines
-    // by offsetting origins one text-height apart). Scene-space placement is done
-    // via the model matrix using the object's origin/scale. VBO contents are
-    // re-uploaded whenever the glyph bitmap is rebuilt so the quad always matches
-    // the current texture dimensions.
-    const float hx = m_quadSize.x * 0.5f;
-    const float sy = m_quadSize.y;
-    // the top edge stays at the origin, so a clipped quad only needs the x offset
-    const float ox = m_quadOffset.x;
-    // With vflip=true (Wayland/GLFW), GL y- = screen top. So the quad bottom (y=0,
-    // lower GL y) appears at screen top. UV.v=0 here = FT glyph top → shows at screen top ✓
+    // The text block's top-left corner is m_quadOffset in object-local space;
+    // local +y points down the screen. Alignment inside the object's box is
+    // resolved in rebuildTextureFrom.
+    const float left = m_quadOffset.x;
+    const float top = m_quadOffset.y;
+    const float right = left + m_quadSize.x;
+    const float bottom = top + m_quadSize.y;
     const float verts[] = {
 	// pos        // uv
-	ox - hx, 0.0f, 0.0f, 0.0f, ox + hx, 0.0f, 1.0f, 0.0f, ox + hx, sy, 1.0f, 1.0f,
-	ox - hx, 0.0f, 0.0f, 0.0f, ox + hx, sy,   1.0f, 1.0f, ox - hx, sy, 0.0f, 1.0f,
+	left,  top,    0.0f, 0.0f, right, top,    1.0f, 0.0f, right, bottom, 1.0f, 1.0f,
+	left,  top,    0.0f, 0.0f, right, bottom, 1.0f, 1.0f, left,  bottom, 0.0f, 1.0f,
     };
 
     const bool firstUpload = (m_vao == 0);
@@ -510,16 +522,8 @@ void CText::render () {
     std::string str = "Text " + this->getObject ().name + " (" + std::to_string (this->getObject ().id) + ")";
     glPushDebugGroup (GL_DEBUG_SOURCE_APPLICATION, 0, -1, str.c_str ());
 #endif /* DEBUG */
-    std::string renderedText = m_lastRenderedText;
-    if (m_layerHandle != Scripting::kInvalidLayerHandle) {
-	auto& se = this->getScene ().getScriptEngine ();
-	se.tickLayer (
-	    m_layerHandle, static_cast<double> (getScene ().getTime ()),
-	    static_cast<double> (getScene ().getDeltaTime ()), static_cast<double> (getScene ().getFps ())
-	);
-	const std::string current = se.layerText (m_layerHandle);
-	renderedText = current.empty () ? std::string (" ") : current;
-    }
+    const std::string& current = m_text.text->value->getString ();
+    const std::string renderedText = current.empty () ? std::string (" ") : current;
 
     // Past the cap the glyph size stays put, but the quad stretch still follows
     // the requested size, so rebuild when either changes.

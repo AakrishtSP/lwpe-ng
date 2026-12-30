@@ -39,3 +39,27 @@ void main() {
 	= GLSLContext::get ().toGlsl ("#version 330\nvoid main() { gl_Position = vec4(0.0); }\n", fragment.compile ());
     CHECK_FALSE (result.second.empty ());
 }
+
+TEST_CASE ("Fragment shaders that write to a varying copy the input into a local first") {
+    auto files = std::make_unique<WallpaperEngine::FileSystem::Container> ();
+    const AssetLocator assets (std::move (files));
+    const ShaderConstantMap constants;
+    const TextureMap textures;
+    const ComboMap combos;
+    const ComboMap overrides;
+    const std::string source = R"(
+varying vec2 v_TexCoord;
+void main() {
+    v_TexCoord.y = 1.0 - v_TexCoord.y;
+    gl_FragColor = vec4(v_TexCoord, 0.0, 1.0);
+}
+)";
+
+    ShaderUnit fragment (
+        GLSLContext::UnitType_Fragment, "mutating.frag", source, assets, constants, textures, textures, combos,
+        overrides
+    );
+    const std::string& compiled = fragment.compile ();
+    CHECK (compiled.find ("in vec2 v_TexCoord_in;") != std::string::npos);
+    CHECK (compiled.find ("vec2 v_TexCoord = v_TexCoord_in;") != std::string::npos);
+}

@@ -58,6 +58,13 @@ private:
 	int height;
 	int ascent;
     };
+    struct TextLine {
+	std::vector<uint32_t> codepoints;
+	int64_t width = 0;
+	int ascent = 0;
+	int descent = 0;
+    };
+    std::vector<TextLine> layoutLines (const std::string& text) const;
     TextExtent measureText (const std::string& text) const;
     bool shrinkToTextureLimit (const std::string& text, TextExtent& extent, glm::vec2& kept);
     std::vector<uint8_t> rasterize (const std::string& text, const TextExtent& extent) const;
@@ -71,13 +78,11 @@ private:
     bool loadSystemFont ();
     float computeRequestedPixelSize () const;
     static unsigned int computeEffectivePixelSize (float requested);
-    void initScriptLayer ();
 
     const Text& m_text;
     std::string m_lastRenderedText;
     unsigned int m_lastPixelSize = 0;
     float m_requestedPixelSize = 0.0f;
-    Scripting::ScriptLayerHandle m_layerHandle = Scripting::kInvalidLayerHandle;
 
     FT_Library m_ftLibrary = nullptr;
     FT_Face m_ftFace = nullptr;

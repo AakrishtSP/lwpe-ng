@@ -35,6 +35,28 @@ JSValue engine_get_daytime (JSContext* ctx, JSValueConst this_val, int argc, JSV
     return JS_NewFloat64 (ctx, g_Daytime);
 }
 
+JSValue engine_get_canvas_size (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int magic) {
+    const auto it = engineInstances.find (static_cast<uint32_t> (magic));
+    if (it == engineInstances.end ()) {
+	return JS_UNDEFINED;
+    }
+
+    const auto& scene = it->second.getScene ();
+    JSValue result = JS_NewObject (ctx);
+    if (JS_IsException (result)) {
+	return result;
+    }
+    JS_SetPropertyStr (ctx, result, "x", JS_NewFloat64 (ctx, static_cast<double> (scene.getWidth ())));
+    JS_SetPropertyStr (ctx, result, "y", JS_NewFloat64 (ctx, static_cast<double> (scene.getHeight ())));
+    return result;
+}
+
+JSValue engine_is_running_in_editor (
+    JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int magic
+) {
+    return JS_NewBool (ctx, false);
+}
+
 static int engine_userproperties_get_own_property (
     JSContext* ctx, JSPropertyDescriptor* desc, JSValueConst obj, JSAtom atom
 ) {
@@ -328,6 +350,23 @@ EngineObject::EngineObject (ScriptEngine& engine, Render::Wallpapers::CScene& sc
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_instance, "openUserShortcut",
 	JS_NewCFunction (this->m_engine.getContext (), engine_open_user_shortcut, "openUserShortcut", 0),
+	JS_PROP_ENUMERABLE
+    );
+    JS_DefinePropertyGetSet (
+	this->m_engine.getContext (), this->m_instance,
+	JS_NewAtom (this->m_engine.getContext (), "canvasSize"),
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), engine_get_canvas_size, "get", 0, JS_CFUNC_generic_magic,
+	    this->m_instanceId
+	),
+	JS_UNDEFINED, JS_PROP_ENUMERABLE
+    );
+    JS_DefinePropertyValueStr (
+	this->m_engine.getContext (), this->m_instance, "isRunningInEditor",
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), engine_is_running_in_editor, "isRunningInEditor", 0,
+	    JS_CFUNC_generic_magic, this->m_instanceId
+	),
 	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (

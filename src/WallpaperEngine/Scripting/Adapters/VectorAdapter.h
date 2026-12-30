@@ -19,6 +19,8 @@ public:
     JSValue instantiate ();
 
     void free (uint32_t vectorId);
+    /** Releases constructor/prototype JSValues while the JS context is still alive. */
+    void releaseJsValues ();
 
     [[nodiscard]] JSValue getConstructor () const { return m_constructor; }
 
