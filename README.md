@@ -199,6 +199,8 @@ If you're one of those developers, feel free to open an issue to get your projec
 | `--clamp <mode>` | Set texture clamping: `clamp`, `border`, `repeat` |
 | `--position-x <fraction>` | Shift the rendered image horizontally (-1 to 1 of the output width) |
 | `--position-y <fraction>` | Shift the rendered image vertically (-1 to 1 of the output height, positive moves down) |
+| `--flip-x` | Mirror the rendered image horizontally |
+| `--flip-y` | Mirror the rendered image vertically |
 | `--playback-rate <rate>` | Playback speed multiplier for scenes and videos (1 = normal; scenes and mpv videos honour it) |
 | `--antialias <off\|fxaa>` | Final-pass FXAA anti-aliasing (default: off) |
 | `--image-filter <name>` | Wallpaper Engine LUT image filter from `assets/materials/lut/*.tex` (name without `.tex`, e.g. `lutx32_amber`) |

@@ -169,6 +169,10 @@ public:
 	    float positionX;
 	    /** Vertical image offset as a fraction of the output height (-1 to 1), positive moves down */
 	    float positionY;
+	    /** Mirror the final image horizontally */
+	    bool flipX;
+	    /** Mirror the final image vertically */
+	    bool flipY;
 	    /** Playback speed multiplier for scenes and videos (1 = normal) */
 	    float playbackRate;
 	    /** Enable FXAA in the final composite pass */
@@ -269,6 +273,8 @@ public:
             },
             .positionX = 0.0f,
             .positionY = 0.0f,
+            .flipX = false,
+            .flipY = false,
             .playbackRate = 1.0f,
             .fxaa = false,
             .imageFilter = "",

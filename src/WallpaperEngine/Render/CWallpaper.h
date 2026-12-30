@@ -193,6 +193,8 @@ private:
     GLint a_Position = GL_NONE;
     GLint a_TexCoord = GL_NONE;
     GLint u_TexelSize = GL_NONE;
+    GLint u_UVSum = GL_NONE;
+    GLint u_Flip = GL_NONE;
     GLint u_FXAA = GL_NONE;
     GLint u_ColorCorrect = GL_NONE;
     GLint u_Brightness = GL_NONE;

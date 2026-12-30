@@ -545,6 +545,16 @@ void ApplicationContext::loadSettingsFromArgv () {
 		= WallpaperEngine::Render::VisualEffects::clampPosition (parseFloatOption ("--position-y", value));
 	});
 
+    visualGroup.add_argument ("--flip-x")
+	.help ("Mirror the rendered image horizontally")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.render.flipX = true; });
+
+    visualGroup.add_argument ("--flip-y")
+	.help ("Mirror the rendered image vertically")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.render.flipY = true; });
+
     visualGroup.add_argument ("--playback-rate")
 	.help ("Playback speed multiplier for scenes and videos (1 = normal, 0.5 = half speed, 2 = double)")
 	.default_value ("1")

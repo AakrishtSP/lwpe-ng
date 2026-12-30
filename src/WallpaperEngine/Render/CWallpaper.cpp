@@ -119,6 +119,8 @@ precision highp float;
 uniform sampler2D g_Texture0;
 uniform sampler2D g_Lut;
 uniform vec2 u_TexelSize;
+uniform vec2 u_UVSum;
+uniform vec2 u_Flip;
 uniform int u_FXAA;
 uniform int u_ColorCorrect;
 uniform float u_Brightness;
@@ -207,10 +209,17 @@ vec3 sampleFXAA(vec2 uv) {
 }
 
 void main() {
-    vec4 center = texture(g_Texture0, v_TexCoord);
+    vec2 uv = v_TexCoord;
+    if (u_Flip.x != 0.0) {
+        uv.x = u_UVSum.x - uv.x;
+    }
+    if (u_Flip.y != 0.0) {
+        uv.y = u_UVSum.y - uv.y;
+    }
+    vec4 center = texture(g_Texture0, uv);
     vec3 color = center.rgb;
     if (u_FXAA != 0) {
-        color = sampleFXAA(v_TexCoord);
+        color = sampleFXAA(uv);
     }
     if (u_ColorCorrect != 0) {
         color = applyColorCorrection(color);
@@ -284,6 +293,8 @@ void main() {
     this->a_Position = glGetAttribLocation (this->m_shader, "a_Position");
     this->a_TexCoord = glGetAttribLocation (this->m_shader, "a_TexCoord");
     this->u_TexelSize = glGetUniformLocation (this->m_shader, "u_TexelSize");
+    this->u_UVSum = glGetUniformLocation (this->m_shader, "u_UVSum");
+    this->u_Flip = glGetUniformLocation (this->m_shader, "u_Flip");
     this->u_FXAA = glGetUniformLocation (this->m_shader, "u_FXAA");
     this->u_ColorCorrect = glGetUniformLocation (this->m_shader, "u_ColorCorrect");
     this->u_Brightness = glGetUniformLocation (this->m_shader, "u_Brightness");
@@ -460,7 +471,8 @@ void CWallpaper::render (
 
     // Straight fullscreen copy: a framebuffer blit avoids a shader pass over every pixel
     const bool fullTextureCopy = !this->m_spanInfo.has_value () && drawViewport == viewport && !postProcess
-	&& ustart == 0.0f && uend == 1.0f && ((vstart == 0.0f && vend == 1.0f) || (vstart == 1.0f && vend == 0.0f));
+	&& !renderSettings.flipX && !renderSettings.flipY && ustart == 0.0f && uend == 1.0f
+	&& ((vstart == 0.0f && vend == 1.0f) || (vstart == 1.0f && vend == 0.0f));
     if (fullTextureCopy && this->m_sceneFBO != nullptr) {
 	const GLint sw = static_cast<GLint> (this->m_sceneFBO->getRealWidth ());
 	const GLint sh = static_cast<GLint> (this->m_sceneFBO->getRealHeight ());
@@ -501,6 +513,8 @@ void CWallpaper::render (
     const float fboHeight
 	= this->m_sceneFBO != nullptr ? static_cast<float> (this->m_sceneFBO->getRealHeight ()) : 1.0f;
     glUniform2f (this->u_TexelSize, 1.0f / std::max (1.0f, fboWidth), 1.0f / std::max (1.0f, fboHeight));
+    glUniform2f (this->u_UVSum, ustart + uend, vstart + vend);
+    glUniform2f (this->u_Flip, renderSettings.flipX ? 1.0f : 0.0f, renderSettings.flipY ? 1.0f : 0.0f);
     glUniform1i (this->u_FXAA, renderSettings.fxaa ? 1 : 0);
     glUniform1i (this->u_ColorCorrect, colorEffects ? 1 : 0);
     glUniform1f (this->u_Brightness, renderSettings.brightness);
