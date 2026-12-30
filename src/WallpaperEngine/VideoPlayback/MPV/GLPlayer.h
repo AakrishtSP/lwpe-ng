@@ -70,6 +70,8 @@ protected:
     GLuint m_fbo = GL_NONE;
     mutable int64_t m_width;
     mutable int64_t m_height;
+    mutable int64_t m_renderWidth = 0;
+    mutable int64_t m_renderHeight = 0;
     mpv_handle* m_handle = nullptr;
     mpv_render_context* m_renderContext = nullptr;
     double m_volume = 0.0f;
@@ -80,6 +82,7 @@ protected:
     std::optional<MemoryStreamProtocolUniquePtr> m_stream;
     uint32_t m_usageCount = 0;
     mutable bool m_hasFrame = false;
+    mutable bool m_renderedFrame = false;
 };
 
 using GLPlayerUniquePtr = std::unique_ptr<GLPlayer>;

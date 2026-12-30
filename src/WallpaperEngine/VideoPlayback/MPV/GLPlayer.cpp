@@ -5,6 +5,8 @@
 #include <mpv/render_gl.h>
 #include <mpv/stream_cb.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 using namespace WallpaperEngine::VideoPlayback::MPV;
@@ -186,16 +188,37 @@ void GLPlayer::render () const {
 
 	this->m_width = width;
 	this->m_height = height;
+
+	// Render the video texture at most at the output's pixel size. A 4K60 video
+	// rendered into a 4K texture was the dominant per-frame cost on integrated GPUs
+	// even when the 2560x1600 screen only needed a 16:9 slice of it.
+	double scale = 1.0;
+	const int outputWidth = this->getContext ().getOutput ().getFullWidth ();
+	const int outputHeight = this->getContext ().getOutput ().getFullHeight ();
+	if (outputWidth > 0 && outputHeight > 0 && width > 0 && height > 0) {
+	    scale = std::min (
+		{ 1.0, static_cast<double> (outputWidth) / static_cast<double> (width),
+		  static_cast<double> (outputHeight) / static_cast<double> (height) }
+	    );
+	}
+	this->m_renderWidth = std::max<int64_t> (1, static_cast<int64_t> (std::lround (width * scale)));
+	this->m_renderHeight = std::max<int64_t> (1, static_cast<int64_t> (std::lround (height * scale)));
+
 	// reconfigure the texture
 	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
-	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_width, this->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+	glTexImage2D (
+	    GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei> (this->m_renderWidth),
+	    static_cast<GLsizei> (this->m_renderHeight), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr
+	);
     }
 
     // render the next
-    glViewport (0, 0, this->m_width, this->m_height);
+    const int64_t renderWidth = this->m_renderWidth > 0 ? this->m_renderWidth : this->m_width;
+    const int64_t renderHeight = this->m_renderHeight > 0 ? this->m_renderHeight : this->m_height;
+    glViewport (0, 0, static_cast<GLsizei> (renderWidth), static_cast<GLsizei> (renderHeight));
 
-    mpv_opengl_fbo fbo { static_cast<int> (this->m_fbo), static_cast<int> (this->m_width),
-			 static_cast<int> (this->m_height), GL_RGBA8 };
+    mpv_opengl_fbo fbo { static_cast<int> (this->m_fbo), static_cast<int> (renderWidth),
+			 static_cast<int> (renderHeight), GL_RGBA8 };
 
     // no need to flip as it'll be handled by the wallpaper rendering code
     int flip_y = 0;
@@ -205,19 +228,28 @@ void GLPlayer::render () const {
     // video's frame grid and judders 24fps content on 60Hz outputs.
     int block_for_target_time = 0;
 
-    mpv_render_param params[] = { { MPV_RENDER_PARAM_OPENGL_FBO, &fbo },
-				  { MPV_RENDER_PARAM_FLIP_Y, &flip_y },
-				  { MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block_for_target_time },
-				  { MPV_RENDER_PARAM_INVALID, nullptr } };
+    mpv_render_param params[]
+	= { { MPV_RENDER_PARAM_OPENGL_FBO, &fbo },
+	    { MPV_RENDER_PARAM_FLIP_Y, &flip_y },
+	    { MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block_for_target_time },
+	    { MPV_RENDER_PARAM_INVALID, nullptr } };
 
-    // remember whether mpv had a decoded frame ready for this render pass; --screenshot uses
+    // Remember whether mpv had a decoded frame ready for this render pass; --screenshot uses
     // this to avoid capturing a video wallpaper before its first frame made it into the FBO
-    if (!this->m_hasFrame) {
-	const uint64_t updateFlags = mpv_render_context_update (this->m_renderContext);
-	this->m_hasFrame = (updateFlags & MPV_RENDER_UPDATE_FRAME) != 0;
+    const uint64_t updateFlags = mpv_render_context_update (this->m_renderContext);
+    const bool hasNewFrame = (updateFlags & MPV_RENDER_UPDATE_FRAME) != 0;
+    if (hasNewFrame) {
+	this->m_hasFrame = true;
+    }
+
+    // The output texture already holds the last rendered frame. Re-rendering the same 4K frame
+    // every engine frame wastes a fullscreen video pass; only submit when mpv has a new one.
+    if (!hasNewFrame && this->m_renderedFrame) {
+	return;
     }
 
     mpv_render_context_render (this->m_renderContext, params);
+    this->m_renderedFrame = true;
 }
 
 bool GLPlayer::hasFrame () const { return this->m_hasFrame; }
@@ -272,6 +304,18 @@ void GLPlayer::init () {
     mpv_set_option_string (this->m_handle, "clipboard-backends", "vo");
     mpv_set_option_string (this->m_handle, "profile", "fast");
     mpv_set_option_string (this->m_handle, "untimed", this->m_untimed ? "yes" : "no");
+    {
+	const int outputWidth = this->getContext ().getOutput ().getFullWidth ();
+	const int outputHeight = this->getContext ().getOutput ().getFullHeight ();
+	const int maxWidth = std::min (1920, outputWidth > 0 ? outputWidth : 1920);
+	const int maxHeight = std::min (1080, outputHeight > 0 ? outputHeight : 1080);
+	if (this->m_doWeOwnFramebuffer
+	    && (this->m_width > maxWidth || this->m_height > maxHeight) && maxWidth > 0 && maxHeight > 0) {
+	    const std::string vf = "scale=w=" + std::to_string (maxWidth) + ":h=" + std::to_string (maxHeight)
+		+ ":force_original_aspect_ratio=decrease";
+	    mpv_set_option_string (this->m_handle, "vf", vf.c_str ());
+	}
+    }
     // Wallpapers don't use mpv scripts/UI helpers; skip loading them to save threads
     mpv_set_option_string (this->m_handle, "load-scripts", "no");
     mpv_set_option_string (this->m_handle, "ytdl", "no");
@@ -357,4 +401,9 @@ void GLPlayer::stop () {
 	mpv_terminate_destroy (this->m_handle);
 	this->m_handle = nullptr;
     }
+
+    this->m_renderedFrame = false;
+    this->m_hasFrame = false;
+    this->m_renderWidth = 0;
+    this->m_renderHeight = 0;
 }
