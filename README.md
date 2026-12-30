@@ -207,6 +207,7 @@ If you're one of those developers, feel free to open an issue to get your projec
 | `--no-fullscreen-pause` | Prevent pausing while fullscreen apps are running |
 | `--fullscreen-pause-only-active` | Wayland only: pause only when a fullscreen window is active |
 | `--fullscreen-pause-any-window` | Wayland only: pause while a window is active (focused), not just fullscreen ones — for tiling compositors (Hyprland, niri) where the workspace's window covers the wallpaper; an empty workspace has no active window so the wallpaper resumes |
+| `--fullscreen-pause-tiled-only` | Wayland only: with `--fullscreen-pause-any-window`, ignore floating windows that are not fullscreen/maximized (on Hyprland floating state comes from its IPC) |
 | `--fullscreen-pause-per-monitor` | Wayland only: pause only the screens that have a fullscreen window, instead of all of them |
 | `--fullscreen-pause-ignore-appid <val>` | Wayland only: ignore fullscreen windows whose app_id contains `<val>` (repeatable) |
 | `--layer <mode>` | Set wlr-layer-shell layer: `background`, `bottom`, `top`, `overlay` |
@@ -232,7 +233,7 @@ kill -USR2 $pid
 
 This pauses the same way a fullscreen window does: rendering stops and video wallpapers pause playback, their audio included. It's meant for shells, bars and scripts that know when the wallpaper can't be seen (for example when tiled windows cover it), and works with or without `--no-fullscreen-pause`.
 
-On tiling compositors a window is usually maximized or fills the whole workspace, so it covers the wallpaper without ever being fullscreen. `--fullscreen-pause-any-window` makes the engine pause the same way for the *active (focused)* window — compositors report workspace visibility through nothing else (no output events, no workspace events), and switching to an empty workspace deactivates the window, so the wallpaper resumes there. The `--fullscreen-pause-ignore-appid` list still applies.
+On tiling compositors a window is usually maximized or fills the whole workspace, so it covers the wallpaper without ever being fullscreen. `--fullscreen-pause-any-window` makes the engine pause the same way for the *active (focused)* window — compositors report workspace visibility through nothing else (no output events, no workspace events), and switching to an empty workspace deactivates the window, so the wallpaper resumes there. Add `--fullscreen-pause-tiled-only` to keep ignoring floating/non-maximized windows (detected via Hyprland IPC, or the toplevel `MAXIMIZED` state elsewhere) so covering the wallpaper with a small floating window does not pause it. The `--fullscreen-pause-ignore-appid` list still applies.
 
 The two ways of pausing add up: the wallpaper runs only while neither applies. While paused by `SIGUSR1`, closing a fullscreen window doesn't resume it; `SIGUSR2` doesn't either while a fullscreen window still pauses it, and it resumes once that window is gone.
 

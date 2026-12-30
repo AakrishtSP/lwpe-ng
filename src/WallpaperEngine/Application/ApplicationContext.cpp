@@ -548,6 +548,16 @@ void ApplicationContext::loadSettingsFromArgv () {
 	.flag ()
 	.action ([this] (const std::string& value) -> void { this->settings.render.pauseOnAnyWindow = true; });
 
+    performanceGroup.add_argument ("--fullscreen-pause-tiled-only")
+	.help (
+	    "Wayland only: with --fullscreen-pause-any-window, ignore floating windows and pause only "
+	    "for fullscreen/maximized/tiled windows"
+	)
+	.flag ()
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.render.pauseOnAnyWindowTiledOnly = true;
+	});
+
     performanceGroup.add_argument ("--fullscreen-pause-ignore-appid")
 	.help ("Wayland only: ignore fullscreen windows whose app_id contains this value (repeatable)")
 	.action ([this] (const std::string& value) -> void {

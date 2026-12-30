@@ -134,6 +134,11 @@ public:
 	     */
 	    bool pauseOnAnyWindow;
 	    /**
+	     * Wayland-only: with pauseOnAnyWindow, only tiled/maximized/fullscreen windows count;
+	     * floating windows do not pause the wallpaper (Hyprland IPC or toplevel MAXIMIZED state).
+	     */
+	    bool pauseOnAnyWindowTiledOnly;
+	    /**
 	     * Wayland-only: list of app_id substrings to ignore for fullscreen pause.
 	     * Example: "firefox" will match "org.mozilla.firefox".
 	     */
@@ -226,6 +231,7 @@ public:
             .pauseOnFullscreenOnlyWhenActive = false,
             .pauseOnFullscreenPerMonitor = false,
             .pauseOnAnyWindow = false,
+            .pauseOnAnyWindowTiledOnly = false,
             .fullscreenPauseIgnoreAppIds = {},
             .debug = {
                 .baseOnly = false,

@@ -41,6 +41,8 @@ public:
     [[nodiscard]] bool isFullscreenOn (const std::string& output) const override;
     void reset () override;
 
+    [[nodiscard]] bool hasHyprlandIpc () const { return !m_hyprlandSocketPath.empty (); }
+
 private:
     wl_display* m_display = nullptr;
     zwlr_foreign_toplevel_manager_v1* m_toplevelManager = nullptr;
@@ -55,6 +57,7 @@ private:
     /** Hyprland's socket, if running under Hyprland (see isFocusedWindowHidden) */
     std::string m_hyprlandSocketPath {};
     mutable bool m_focusedWindowHidden = false;
+    mutable bool m_focusedWindowFloatingIgnored = false;
 
     WaylandFullscreenDetectorCallbackData m_callbackData {};
 

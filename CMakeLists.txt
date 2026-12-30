@@ -210,6 +210,7 @@ if(WAYLAND_SUPPORT_FOUND)
         src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp
         src/WallpaperEngine/Render/Drivers/Detectors/WaylandFullScreenDetector.cpp
         src/WallpaperEngine/Render/Drivers/Detectors/WaylandFullScreenDetector.h
+        src/WallpaperEngine/Render/Drivers/Detectors/WaylandPause.h
         src/WallpaperEngine/Render/Drivers/Output/WaylandOutput.cpp
         src/WallpaperEngine/Render/Drivers/Output/WaylandOutput.h
         src/WallpaperEngine/Render/Drivers/Output/WaylandOutputViewport.cpp
@@ -608,6 +609,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/CompositeSize.cpp
         src/WallpaperEngine/Testing/Cases/PuppetUv.cpp
         src/WallpaperEngine/Testing/Cases/ParticleOverride.cpp
+        src/WallpaperEngine/Testing/Cases/WaylandPause.cpp
         src/WallpaperEngine/Testing/Cases/VectorBuilder.cpp)
 endif()
 

@@ -1,4 +1,5 @@
 #include "WaylandFullScreenDetector.h"
+#include "WaylandPause.h"
 
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/VideoFactories.h"
@@ -24,6 +25,8 @@ struct WaylandFullscreenToplevel {
     bool currentActivated = false;
     bool pendingMinimized = false;
     bool currentMinimized = false;
+    bool pendingMaximized = false;
+    bool currentMaximized = false;
     /** True when this toplevel is currently contributing to the fullscreen count. Stored as a
      * committed decision (not recomputed from mutable appId/current state) so an app_id change
      * that makes a previously counted window ignored still produces the matching decrement */
@@ -95,6 +98,7 @@ namespace {
 	toplevel->pending = false;
 	toplevel->pendingActivated = false;
 	toplevel->pendingMinimized = false;
+	toplevel->pendingMaximized = false;
 
 	for (auto it = begin; it < begin + state->size / sizeof (uint32_t); ++it) {
 	    if (*it == ZWLR_FOREIGN_TOPLEVEL_HANDLE_V1_STATE_FULLSCREEN) {
@@ -105,6 +109,9 @@ namespace {
 	    }
 	    if (*it == ZWLR_FOREIGN_TOPLEVEL_HANDLE_V1_STATE_MINIMIZED) {
 		toplevel->pendingMinimized = true;
+	    }
+	    if (*it == ZWLR_FOREIGN_TOPLEVEL_HANDLE_V1_STATE_MAXIMIZED) {
+		toplevel->pendingMaximized = true;
 	    }
 	}
     }
@@ -161,55 +168,67 @@ namespace {
 	return response;
     }
 
-    bool isFocusedWindowHidden (const std::string& socketPath) {
+    struct HyprlandFocusedWindowState {
+	bool hidden = false;
+	bool floating = false;
+	bool fullscreen = false;
+    };
+
+    HyprlandFocusedWindowState queryHyprlandFocusedWindow (const std::string& socketPath) {
+	HyprlandFocusedWindowState result;
 	const auto activeWindow = queryHyprland (socketPath, "j/activewindow");
 	const auto monitors = queryHyprland (socketPath, "j/monitors");
 	if (!activeWindow || !monitors) {
-	    return false;
+	    return result;
 	}
 
 	try {
 	    const auto window = nlohmann::json::parse (*activeWindow);
 	    // without a focused window there is no stale activation to suppress
 	    if (!window.contains ("workspace") || !window["workspace"].is_object ()) {
-		return false;
+		return result;
 	    }
 	    const auto workspace = window["workspace"].value ("name", std::string {});
 	    if (workspace.empty ()) {
-		return false;
+		return result;
 	    }
+	    result.floating = window.value ("floating", false);
+	    result.fullscreen = window.value ("fullscreen", 0) != 0 || window.value ("fullscreenClient", 0) != 0;
 
+	    bool onScreen = false;
 	    for (const auto& monitor : nlohmann::json::parse (*monitors)) {
 		const auto active = monitor.value ("activeWorkspace", nlohmann::json::object ());
 		const auto special = monitor.value ("specialWorkspace", nlohmann::json::object ());
 		if (active.value ("name", std::string {}) == workspace
 		    || special.value ("name", std::string {}) == workspace) {
-		    return false;
+		    onScreen = true;
+		    break;
 		}
 	    }
-
-	    return true;
+	    result.hidden = !onScreen;
 	} catch (const nlohmann::json::exception&) {
-	    return false;
+	    return result;
 	}
+	return result;
     }
 
     bool isRelevant (
-	const WallpaperEngine::Application::ApplicationContext& ctx, const bool fullscreen, const bool activated,
-	const bool minimized, const std::string& appId
+	const WaylandFullScreenDetector& detector, const WallpaperEngine::Application::ApplicationContext& ctx,
+	const bool fullscreen, const bool activated, const bool minimized, const bool maximized,
+	const std::string& appId
     ) {
 	// --fullscreen-pause-any-window: an activated (focused) toplevel is enough to pause, tiling
 	// compositors (Hyprland, niri) usually have it maximized or filling the workspace. Activation
 	// follows workspace visibility: switching to an empty workspace deactivates the window, so
 	// the wallpaper resumes; counting every mapped toplevel instead left it paused behind hidden
 	// workspaces, as compositors do not report workspace changes any other way
-	if (ctx.settings.render.pauseOnAnyWindow) {
-	    if (!activated || minimized) {
-		return false;
-	    }
-	} else if (!fullscreen) {
-	    return false;
-	} else if (ctx.settings.render.pauseOnFullscreenOnlyWhenActive && !activated) {
+	const PausePolicy policy {
+	    .pauseOnAnyWindow = ctx.settings.render.pauseOnAnyWindow,
+	    .pauseOnAnyWindowTiledOnly = ctx.settings.render.pauseOnAnyWindowTiledOnly,
+	    .pauseOnFullscreenOnlyWhenActive = ctx.settings.render.pauseOnFullscreenOnlyWhenActive,
+	    .hasHyprlandIpc = detector.hasHyprlandIpc (),
+	};
+	if (!isWindowPauseRelevant (policy, fullscreen, activated, minimized, maximized)) {
 	    return false;
 	}
 
@@ -230,7 +249,8 @@ namespace {
     bool isFullscreenRelevant (const WaylandFullscreenToplevel& toplevel) {
 	const auto& ctx = toplevel.data->detector->getApplicationContext ();
 	return isRelevant (
-	    ctx, toplevel.pending, toplevel.pendingActivated, toplevel.pendingMinimized, toplevel.appId
+	    *toplevel.data->detector, ctx, toplevel.pending, toplevel.pendingActivated, toplevel.pendingMinimized,
+	    toplevel.pendingMaximized, toplevel.appId
 	);
     }
 
@@ -254,6 +274,7 @@ namespace {
 	toplevel->current = toplevel->pending;
 	toplevel->currentActivated = toplevel->pendingActivated;
 	toplevel->currentMinimized = toplevel->pendingMinimized;
+	toplevel->currentMaximized = toplevel->pendingMaximized;
 	toplevel->countedRelevant = pendingRelevant;
     }
 
@@ -440,19 +461,29 @@ bool WaylandFullScreenDetector::anythingFullscreen () const {
 
     if (now - m_lastRefresh >= REFRESH_INTERVAL) {
 	wl_display_roundtrip (m_display);
-	if (this->getApplicationContext ().settings.render.pauseOnAnyWindow && !m_hyprlandSocketPath.empty ()) {
-	    m_focusedWindowHidden = m_fullscreenCount > 0 && isFocusedWindowHidden (m_hyprlandSocketPath);
+	const auto& settings = this->getApplicationContext ().settings.render;
+	if (settings.pauseOnAnyWindow && !m_hyprlandSocketPath.empty ()) {
+	    const auto state = queryHyprlandFocusedWindow (m_hyprlandSocketPath);
+	    m_focusedWindowHidden = m_fullscreenCount > 0 && state.hidden;
+	    m_focusedWindowFloatingIgnored
+		= m_fullscreenCount > 0
+		&& shouldIgnoreFloatingFocusedWindow (
+		      settings.pauseOnAnyWindow, settings.pauseOnAnyWindowTiledOnly, state.floating, state.fullscreen
+		);
+	} else {
+	    m_focusedWindowHidden = false;
+	    m_focusedWindowFloatingIgnored = false;
 	}
 	m_lastRefresh = now;
     }
 
-    return m_fullscreenCount > 0 && !m_focusedWindowHidden;
+    return m_fullscreenCount > 0 && !m_focusedWindowHidden && !m_focusedWindowFloatingIgnored;
 }
 
 bool WaylandFullScreenDetector::canTellOutputsApart () const { return true; }
 
 bool WaylandFullScreenDetector::isFullscreenOn (const std::string& output) const {
-    if (!m_toplevelManager || m_fullscreenCount == 0 || m_focusedWindowHidden) {
+    if (!m_toplevelManager || m_fullscreenCount == 0 || m_focusedWindowHidden || m_focusedWindowFloatingIgnored) {
 	return false;
     }
 
