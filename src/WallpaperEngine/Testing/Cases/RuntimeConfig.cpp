@@ -165,5 +165,8 @@ TEST_CASE ("Runtime config: particle category filters parse, apply and format") 
     REQUIRE (RuntimeConfig::applySetting (context, "disable_ambient_particles", "false", true, error));
     CHECK_FALSE (context.settings.general.disableAmbientParticles);
     CHECK (RuntimeConfig::formatSetting (context, "disable_ambient_particles") == "false");
+    REQUIRE (RuntimeConfig::applySetting (context, "disable_godrays", "on", true, error));
+    CHECK (context.settings.general.disableGodrays);
+    CHECK (RuntimeConfig::formatSetting (context, "disable_godrays") == "true");
     CHECK_FALSE (RuntimeConfig::applySetting (context, "disable_smoke", "maybe", true, error));
 }

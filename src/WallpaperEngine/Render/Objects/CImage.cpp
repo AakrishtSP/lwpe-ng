@@ -1,5 +1,6 @@
 #include "CImage.h"
 #include "BasePassCache.h"
+#include "EffectFilter.h"
 #include "CompositeSize.h"
 #include "PuppetUv.h"
 
@@ -117,6 +118,23 @@ bool extractFusableShake (const ImageEffect& effect, FusableShake& out) {
     out.boundsX = bounds.x;
     out.boundsY = bounds.y;
     return out.boundsY > out.boundsX && out.frictionX > 0.0f && out.frictionY > 0.0f;
+}
+
+bool isGodraysEffect (const ImageEffect& effect) {
+    if (effect.effect == nullptr) {
+	return false;
+    }
+    for (const auto& effectPass : effect.effect->passes) {
+	if (effectPass == nullptr || !effectPass->material.has_value ()) {
+	    continue;
+	}
+	for (const auto& materialPass : effectPass->material.value ()->passes) {
+	    if (materialPass != nullptr && EffectFilter::isGodraysShader (materialPass->shader)) {
+		return true;
+	    }
+	}
+    }
+    return false;
 }
 
 bool isMagentaNeonTint (const glm::vec3& color) { return color.r > 0.55f && color.g < 0.25f && color.b > 0.45f; }
@@ -1291,7 +1309,9 @@ void CImage::setup () {
 	}
     }
 
-    const auto& debug = this->getScene ().getContext ().getApp ().getContext ().settings.render.debug;
+    const auto& appSettings = this->getScene ().getContext ().getApp ().getContext ().settings;
+    const auto& debug = appSettings.render.debug;
+    const bool disableGodrays = appSettings.general.disableGodrays;
 
     // Texture-space puppet effects overwrite transparent atlas pixels too; zero their hidden RGB
     // so compressed/zero framebuffer memory stays compressible through the effect chain.
@@ -1534,6 +1554,10 @@ void CImage::setup () {
 	    // do not add non-visible effects, this might need some adjustements tho as some effects might not be
 	    // visible but affect the output of the image...
 	    if (!cur->visible->value->getBool ()) {
+		continue;
+	    }
+
+	    if (disableGodrays && isGodraysEffect (*cur)) {
 		continue;
 	    }
 

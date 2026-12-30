@@ -168,6 +168,7 @@ const std::set<std::string> STARTUP_KEYS = {
     "disable_smoke",
     "disable_weather",
     "disable_ambient_particles",
+    "disable_godrays",
     "no_automute",
     "no_audio_processing",
     "no_fullscreen_pause",
@@ -407,7 +408,7 @@ bool RuntimeConfig::applySetting (
 	key == "no_automute" || key == "no_audio_processing" || key == "no_fullscreen_pause"
 	|| key == "fullscreen_pause_only_active" || key == "pause_on_any_window" || key == "pause_on_tiled_only"
 	|| key == "disable_particles" || key == "disable_smoke" || key == "disable_weather"
-	|| key == "disable_ambient_particles"
+	|| key == "disable_ambient_particles" || key == "disable_godrays"
     ) {
 	bool parsed = false;
 	if (!parseBool (value, parsed)) {
@@ -431,6 +432,8 @@ bool RuntimeConfig::applySetting (
 	    settings.general.disableWeatherParticles = parsed;
 	} else if (key == "disable_ambient_particles") {
 	    settings.general.disableAmbientParticles = parsed;
+	} else if (key == "disable_godrays") {
+	    settings.general.disableGodrays = parsed;
 	} else {
 	    settings.general.disableParticles = parsed;
 	}
@@ -523,6 +526,9 @@ std::optional<std::string> RuntimeConfig::formatSetting (const ApplicationContex
     }
     if (key == "disable_ambient_particles") {
 	return formatBool (settings.general.disableAmbientParticles);
+    }
+    if (key == "disable_godrays") {
+	return formatBool (settings.general.disableGodrays);
     }
     if (key == "no_automute") {
 	return formatBool (!settings.audio.automute);

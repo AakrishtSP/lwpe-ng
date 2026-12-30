@@ -772,6 +772,11 @@ void ApplicationContext::loadSettingsFromArgv () {
 	.flag ()
 	.action ([this] (const std::string& value) -> void { this->settings.general.disableAmbientParticles = true; });
 
+    configurationGroup.add_argument ("--disable-godrays")
+	.help ("Disables god-ray / light-ray effects")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.general.disableGodrays = true; });
+
     configurationGroup.add_argument ("--disable-mouse")
 	.help ("Disables mouse interaction with the backgrounds")
 	.flag ()

@@ -39,6 +39,7 @@ std::vector<std::string> controlKeys () {
 	"disable_smoke",
 	"disable_weather",
 	"disable_ambient_particles",
+	"disable_godrays",
 	"no_automute",
 	"no_audio_processing",
 	"no_fullscreen_pause",
@@ -104,6 +105,7 @@ std::string engineFish (const std::string& command) {
 	{ "--disable-smoke", "Disable fog/smoke particles" },
 	{ "--disable-weather", "Disable rain/snow particles" },
 	{ "--disable-ambient-particles", "Disable dust/embers/stars/light-shaft particles" },
+	{ "--disable-godrays", "Disable god-ray / light-ray effects" },
 	{ "--disable-mouse", "Disable mouse interaction" },
 	{ "--disable-parallax", "Disable parallax" },
 	{ "--list-properties", "List scene properties" },
@@ -139,7 +141,7 @@ std::string WallpaperEngine::Application::ShellCompletions::generateEngine (cons
 	  "--fullscreen-pause-any-window --fullscreen-pause-tiled-only --fullscreen-pause-ignore-appid "
 	  "--volume --silent --noautomute --no-audio-processing --playback-mode --shuffle --loop "
 	  "--screenshot --screenshot-delay --assets-dir --disable-particles --disable-smoke --disable-weather "
-	  "--disable-ambient-particles --disable-mouse --disable-parallax "
+	  "--disable-ambient-particles --disable-godrays --disable-mouse --disable-parallax "
 	  "--list-properties --set-property --dump-structure --render-debug --config --no-config "
 	  "--control-socket --completions";
     if (shell == "bash") {
@@ -218,6 +220,7 @@ std::string WallpaperEngine::Application::ShellCompletions::generateEngine (cons
 	       "        '--disable-smoke[Disable fog/smoke particles]' \\\n"
 	       "        '--disable-weather[Disable rain/snow particles]' \\\n"
 	       "        '--disable-ambient-particles[Disable dust/embers/stars/light-shaft particles]' \\\n"
+	       "        '--disable-godrays[Disable god-ray / light-ray effects]' \\\n"
 	       "        '--disable-mouse[Disable mouse interaction]' \\\n"
 	       "        '--disable-parallax[Disable parallax]' \\\n"
 	       "        '--list-properties[List scene properties]' \\\n"
@@ -293,7 +296,7 @@ std::string WallpaperEngine::Application::ShellCompletions::generateControl (con
 	      "    fi\n"
 	      "    if [[ \"$cmd\" == \"set\" ]]; then\n"
 	      "        case \"$prev\" in\n"
-	      "            flip_x|flip_y|disable_mouse|disable_parallax|disable_particles|disable_smoke|disable_weather|disable_ambient_particles|no_automute|no_audio_processing|no_fullscreen_pause|fullscreen_pause_only_active|pause_on_any_window|pause_on_tiled_only) COMPREPLY=( $(compgen -W \"true false\" -- "
+	      "            flip_x|flip_y|disable_mouse|disable_parallax|disable_particles|disable_smoke|disable_weather|disable_ambient_particles|disable_godrays|no_automute|no_audio_processing|no_fullscreen_pause|fullscreen_pause_only_active|pause_on_any_window|pause_on_tiled_only) COMPREPLY=( $(compgen -W \"true false\" -- "
 	      "\"$cur\") ) ;;\n"
 	      "            antialias) COMPREPLY=( $(compgen -W \"off fxaa\" -- \"$cur\") ) ;;\n"
 	      "            \"\") COMPREPLY=( $(compgen -W \"$set_keys\" -- \"$cur\") ) ;;\n"
@@ -332,7 +335,7 @@ std::string WallpaperEngine::Application::ShellCompletions::generateControl (con
 	      "                        _values 'setting' $set_keys\n"
 	      "                    else\n"
 	      "                        case \"$words[CURRENT-1]\" in\n"
-	      "                            flip_x|flip_y|disable_mouse|disable_parallax|disable_particles|disable_smoke|disable_weather|disable_ambient_particles|no_automute|no_audio_processing|no_fullscreen_pause|fullscreen_pause_only_active|pause_on_any_window|pause_on_tiled_only) _values 'value' true false "
+	      "                            flip_x|flip_y|disable_mouse|disable_parallax|disable_particles|disable_smoke|disable_weather|disable_ambient_particles|disable_godrays|no_automute|no_audio_processing|no_fullscreen_pause|fullscreen_pause_only_active|pause_on_any_window|pause_on_tiled_only) _values 'value' true false "
 	      ";;\n"
 	      "                            antialias) _values 'value' off fxaa ;;\n"
 	      "                            *) _message 'value' ;;\n"

@@ -113,6 +113,8 @@ public:
 	    bool disableWeatherParticles;
 	    /** If the user requested dust/embers/stars/light-shaft particles to be skipped */
 	    bool disableAmbientParticles;
+	    /** If the user requested god-ray / light-ray effects to be skipped */
+	    bool disableGodrays;
 	    /** The path to the assets folder */
 	    std::filesystem::path assets;
 	    /** Optional Unix socket path used for runtime control (lwpectl) */
@@ -270,6 +272,7 @@ public:
             .disableSmokeParticles = false,
             .disableWeatherParticles = false,
             .disableAmbientParticles = false,
+            .disableGodrays = false,
             .assets = "",
             .controlSocket = "",
             .completions = "",

@@ -623,6 +623,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/VirtualFile.cpp
         src/WallpaperEngine/Testing/Cases/ShaderOutput.cpp
         src/WallpaperEngine/Testing/Cases/ParticleFilter.cpp
+        src/WallpaperEngine/Testing/Cases/EffectFilter.cpp
         src/WallpaperEngine/Testing/Cases/ShellCompletions.cpp)
 endif()
 
