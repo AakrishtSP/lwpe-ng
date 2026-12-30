@@ -59,6 +59,14 @@ public:
      */
     void signal (int signal);
     /**
+     * Loads a new background scene in-place for all outputs (live scene switch).
+     * @return true on success; on failure the current scene and properties are preserved
+     */
+    bool setScene (
+	const std::string& background, const std::map<std::string, std::string>& properties, const std::string& scaling,
+	std::string& error
+    );
+    /**
      * @return Maps screens to loaded backgrounds
      */
     [[nodiscard]] const std::map<std::string, ProjectUniquePtr>& getBackgrounds () const;

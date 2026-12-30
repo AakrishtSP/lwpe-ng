@@ -24,6 +24,7 @@ TEST_CASE ("Shell completions: bash, zsh and fish scripts are generated") {
 	CHECK (control.find ("lwpectl") != std::string::npos);
 	CHECK (control.find ("reload") != std::string::npos);
 	CHECK (control.find ("save") != std::string::npos);
+	CHECK (control.find ("scene") != std::string::npos);
 	CHECK (control.find ("flip_x") != std::string::npos);
     }
     CHECK (ShellCompletions::generateEngine ("powershell").empty ());

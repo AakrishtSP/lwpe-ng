@@ -76,6 +76,17 @@ lines.  Startup-only scalar settings (for example
 can also be queried by name.  A key that has no scalar representation
 (such as \fBmonitor\fR) is rejected.
 .TP
+.BI scene\ background\ [ properties\-json\ ]\ [ scaling\ ]\ [ key\ value\ ...\ ]
+Load a background scene and optional JSON property overrides in the
+running engine without restarting it.  An optional scaling mode
+.RB ( default ,
+.BR fill ,
+.BR fit ,
+or
+.BR stretch )
+and trailing runtime key/value pairs are applied in the same call.  The
+previous frame stays on screen while the new scene loads.
+.TP
 .B reload
 Re-read runtime settings from the engine's config file.  Startup-only
 config keys are left for the next engine restart.  Fails if the engine
@@ -177,6 +188,9 @@ lwpectl get
 
 # target a specific engine process (multiple monitors/instances)
 lwpectl --pid 1234 set position_x 0.1
+
+# swap scene live with property overrides and scaling
+lwpectl scene /path/to/scene '{"text":"hello"}' fill
 
 # reload edits from the config file, or persist the current state
 lwpectl reload

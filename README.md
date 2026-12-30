@@ -276,10 +276,15 @@ to the running engine over its Unix socket:
 lwpectl set flip_x true brightness 1.1      # live update (no instance: add --pid <pid>)
 lwpectl get brightness                      # query one setting
 lwpectl get                                 # print all runtime settings
+lwpectl scene /path/to/scene '{"key":"value"}' fill   # swap scene live with properties/scaling
 lwpectl reload                              # re-read the config file
 lwpectl save                                # write current runtime settings back to the config file
 lwpectl --pid 1234 set image_filter ""      # target a specific engine process
 ```
+
+`scene` swaps the background in the running engine without restarting the process; optional JSON
+property overrides, scaling mode, and trailing runtime key/value pairs are applied in the same call.
+This is what the DMS plugin uses for seamless scene and scene-property changes.
 
 `save` writes only the managed runtime keys back to the config file; comments, `monitor` lines, and
 other config lines are preserved. If `lwpectl` is not in `PATH`, `linux-wallpaperengine ctl <args>` is

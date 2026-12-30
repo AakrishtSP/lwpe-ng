@@ -245,7 +245,7 @@ std::string WallpaperEngine::Application::ShellCompletions::generateControl (con
 	       "    COMPREPLY=()\n"
 	       "    cur=\"${COMP_WORDS[COMP_CWORD]}\"\n"
 	       "    prev=\"${COMP_WORDS[COMP_CWORD-1]}\"\n"
-	       "    local commands=\"set get reload save\"\n"
+	       "    local commands=\"set get reload save scene\"\n"
 	       "    local set_keys=\""
 	    + setKeys
 	    + "\"\n"
@@ -332,6 +332,9 @@ std::string WallpaperEngine::Application::ShellCompletions::generateControl (con
 	      "                get)\n"
 	      "                    if (( CURRENT == 2 )); then _values 'setting' $get_keys; fi\n"
 	      "                    ;;\n"
+	      "                scene)\n"
+	      "                    if (( CURRENT == 2 )); then _files -/; fi\n"
+	      "                    ;;\n"
 	      "            esac\n"
 	      "            ;;\n"
 	      "    esac\n"
@@ -348,6 +351,7 @@ std::string WallpaperEngine::Application::ShellCompletions::generateControl (con
 	       "complete -c lwpectl -n '__fish_use_subcommand' -a get -d 'Print runtime setting(s)'\n"
 	       "complete -c lwpectl -n '__fish_use_subcommand' -a reload -d 'Reload config file'\n"
 	       "complete -c lwpectl -n '__fish_use_subcommand' -a save -d 'Save current settings to config'\n"
+	       "complete -c lwpectl -n '__fish_use_subcommand' -a scene -d 'Load a scene live'\n"
 	       "complete -c lwpectl -n '__fish_seen_subcommand_from set' -a '"
 	    + setKeys
 	    + "' -d 'Runtime setting'\n"

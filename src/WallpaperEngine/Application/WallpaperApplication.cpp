@@ -254,6 +254,176 @@ ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
     return WallpaperEngine::Data::Parsers::ProjectParser::parse (json, std::move (container));
 }
 
+namespace {
+bool parseSceneScaling (const std::string& value, WallpaperEngine::Render::WallpaperState::TextureUVsScaling& mode) {
+    if (value.empty ()) {
+	return true;
+    }
+    if (value == "stretch") {
+	mode = WallpaperEngine::Render::WallpaperState::TextureUVsScaling::StretchUVs;
+    } else if (value == "fit") {
+	mode = WallpaperEngine::Render::WallpaperState::TextureUVsScaling::ZoomFitUVs;
+    } else if (value == "fill") {
+	mode = WallpaperEngine::Render::WallpaperState::TextureUVsScaling::ZoomFillUVs;
+    } else if (value == "default") {
+	mode = WallpaperEngine::Render::WallpaperState::TextureUVsScaling::DefaultUVs;
+    } else {
+	return false;
+    }
+    return true;
+}
+} // namespace
+
+bool WallpaperApplication::setScene (
+    const std::string& background, const std::map<std::string, std::string>& properties, const std::string& scaling,
+    std::string& error
+) {
+    if (background.empty ()) {
+	error = "background cannot be empty";
+	return false;
+    }
+    if (this->m_renderContext == nullptr || this->m_audioContext == nullptr) {
+	error = "renderer is not ready";
+	return false;
+    }
+
+    std::filesystem::path backgroundPath;
+    try {
+	backgroundPath = ApplicationContext::translateBackground (background);
+    } catch (const std::exception& e) {
+	error = e.what ();
+	return false;
+    }
+    const std::string backgroundString = backgroundPath.string ();
+    const auto oldProperties = this->m_context.settings.general.properties;
+    WallpaperEngine::Render::WallpaperState::TextureUVsScaling newScaling
+	= this->m_context.settings.render.window.scalingMode;
+    if (!scaling.empty () && !parseSceneScaling (scaling, newScaling)) {
+	error = "invalid scaling mode: " + scaling;
+	return false;
+    }
+    const auto oldWindowScaling = this->m_context.settings.render.window.scalingMode;
+    const auto oldScreenScalings = this->m_context.settings.general.screenScalings;
+    std::vector<WallpaperEngine::Render::WallpaperState::TextureUVsScaling> oldSpanScalings;
+    for (const auto& group : this->m_context.settings.general.spanGroups) {
+	oldSpanScalings.push_back (group.scaling);
+    }
+
+    struct PendingWallpaper {
+	std::string key;
+	std::string temporaryKey;
+	std::vector<std::string> screens;
+	std::shared_ptr<WallpaperEngine::Render::CWallpaper> wallpaper;
+    };
+    std::vector<PendingWallpaper> pending;
+    std::vector<std::string> originalKeys;
+    for (const auto& [key, _] : this->m_backgrounds) {
+	originalKeys.push_back (key);
+    }
+
+    try {
+	this->m_context.settings.general.properties = properties;
+	this->m_context.settings.render.window.scalingMode = newScaling;
+	for (const auto& key : originalKeys) {
+	    if (key.rfind ("span:", 0) != 0) {
+		this->m_context.settings.general.screenScalings[key] = newScaling;
+	    }
+	}
+	for (auto& group : this->m_context.settings.general.spanGroups) {
+	    group.scaling = newScaling;
+	}
+
+	// Register each freshly parsed project under a temporary key while its wallpaper is built:
+	// TextureCache resolves textures through getBackgrounds() and must see the new project
+	// without destroying the projects still referenced by the currently displayed wallpapers.
+	for (const auto& key : originalKeys) {
+	    auto project = this->loadBackground (backgroundString);
+	    this->setupPropertiesForProject (*project);
+	    this->ensureBrowserForProject (*project);
+	    const std::string temporaryKey = "__lwpe_pending_scene__" + key;
+	    this->m_backgrounds[temporaryKey] = std::move (project);
+	    const auto& pendingProject = *this->m_backgrounds[temporaryKey];
+
+	    if (key.rfind ("span:", 0) == 0) {
+		const ApplicationContext::SpanGroup* spanGroup = nullptr;
+		for (const auto& group : this->m_context.settings.general.spanGroups) {
+		    if (!group.screens.empty () && "span:" + group.screens.front () == key) {
+			spanGroup = &group;
+			break;
+		    }
+		}
+		if (spanGroup == nullptr) {
+		    throw std::runtime_error ("No span group found for " + key);
+		}
+		auto shared = std::shared_ptr<WallpaperEngine::Render::CWallpaper> (
+		    WallpaperEngine::Render::CWallpaper::fromWallpaper (
+			*pendingProject.wallpaper, *this->m_renderContext, *this->m_audioContext,
+			this->m_browserContext.get (), spanGroup->scaling, spanGroup->clamp
+		    )
+		);
+		if (const auto bounds = this->spanBounds (*spanGroup, false); bounds.has_value ()) {
+		    shared->setSpanInfo ({ .totalBounds = *bounds });
+		}
+		pending.push_back ({ key, temporaryKey, spanGroup->screens, shared });
+	    } else {
+		const auto scalingIt = this->m_context.settings.general.screenScalings.find (key);
+		const auto clampIt = this->m_context.settings.general.screenClamps.find (key);
+		const auto scaling = scalingIt != this->m_context.settings.general.screenScalings.end ()
+		    ? scalingIt->second
+		    : this->m_context.settings.render.window.scalingMode;
+		const auto clamp = clampIt != this->m_context.settings.general.screenClamps.end ()
+		    ? clampIt->second
+		    : this->m_context.settings.render.window.clamp;
+		auto wallpaper = std::shared_ptr<WallpaperEngine::Render::CWallpaper> (
+		    WallpaperEngine::Render::CWallpaper::fromWallpaper (
+			*pendingProject.wallpaper, *this->m_renderContext, *this->m_audioContext,
+			this->m_browserContext.get (), scaling, clamp
+		    )
+		);
+		pending.push_back ({ key, temporaryKey, { key }, wallpaper });
+	    }
+	}
+
+	for (const auto& item : pending) {
+	    for (const auto& screen : item.screens) {
+		this->m_renderContext->setWallpaper (screen, item.wallpaper);
+	    }
+	}
+
+	std::map<std::string, ProjectUniquePtr> newBackgrounds;
+	for (const auto& item : pending) {
+	    newBackgrounds[item.key] = std::move (this->m_backgrounds[item.temporaryKey]);
+	}
+	this->m_backgrounds = std::move (newBackgrounds);
+
+	for (const auto& item : pending) {
+	    for (const auto& screen : item.screens) {
+		this->m_context.settings.general.screenBackgrounds[screen] = backgroundPath;
+	    }
+	}
+	for (auto& group : this->m_context.settings.general.spanGroups) {
+	    group.background = backgroundPath;
+	}
+	this->m_context.settings.general.defaultBackground = backgroundPath;
+	return true;
+    } catch (const std::exception& e) {
+	// Destroy new wallpapers before their projects, then restore the previous backgrounds.
+	pending.clear ();
+	for (const auto& key : originalKeys) {
+	    this->m_backgrounds.erase ("__lwpe_pending_scene__" + key);
+	}
+	this->m_context.settings.general.properties = oldProperties;
+	this->m_context.settings.render.window.scalingMode = oldWindowScaling;
+	this->m_context.settings.general.screenScalings = oldScreenScalings;
+	for (std::size_t i = 0; i < this->m_context.settings.general.spanGroups.size () && i < oldSpanScalings.size ();
+	     ++i) {
+	    this->m_context.settings.general.spanGroups[i].scaling = oldSpanScalings[i];
+	}
+	error = e.what ();
+	return false;
+    }
+}
+
 std::vector<std::size_t>
 WallpaperApplication::buildPlaylistOrder (const ApplicationContext::PlaylistDefinition& definition) {
     std::vector<std::size_t> order (definition.items.size ());
@@ -936,7 +1106,13 @@ void WallpaperApplication::setupOpenGLDebugging () {
 
 void WallpaperApplication::setup () {
     if (!this->m_context.settings.screenshot.take && !this->m_context.settings.general.onlyListProperties) {
-	this->m_controlServer = std::make_unique<RuntimeControl::Server> (this->m_context);
+	this->m_controlServer = std::make_unique<RuntimeControl::Server> (
+	    this->m_context,
+	    [this] (
+		const std::string& background, const std::map<std::string, std::string>& properties,
+		const std::string& scaling, std::string& error
+	    ) { return this->setScene (background, properties, scaling, error); }
+	);
 	std::string error;
 	if (!this->m_controlServer->start (error)) {
 	    sLog.error ("Cannot start runtime control server: ", error);

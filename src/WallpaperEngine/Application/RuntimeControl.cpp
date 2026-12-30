@@ -3,6 +3,7 @@
 #include "ApplicationContext.h"
 #include "RuntimeConfig.h"
 #include "ShellCompletions.h"
+#include "WallpaperEngine/Data/JSON.h"
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <cerrno>
@@ -181,6 +182,29 @@ std::filesystem::path resolveSocketPath (const std::string& explicitSocket, cons
     return directory / (std::to_string (pids.front ()) + ".sock");
 }
 
+std::string jsonToPropertyString (const WallpaperEngine::Data::JSON::JSON& value) {
+    if (value.is_string ()) {
+	return value.get<std::string> ();
+    }
+    if (value.is_boolean ()) {
+	return value.get<bool> () ? "true" : "false";
+    }
+    if (value.is_null ()) {
+	return {};
+    }
+    if (value.is_array ()) {
+	std::string result;
+	for (const auto& item : value) {
+	    if (!result.empty ()) {
+		result += ",";
+	    }
+	    result += jsonToPropertyString (item);
+	}
+	return result;
+    }
+    return value.dump ();
+}
+
 void printUsage (std::ostream& out) {
     std::string keys;
     for (const auto& key : RuntimeConfig::liveSettingKeys ()) {
@@ -204,6 +228,8 @@ void printUsage (std::ostream& out) {
 	<< "  get [key]                               Print one setting or all runtime settings\n"
 	<< "  reload                                  Re-read runtime settings from the config file\n"
 	<< "  save                                    Write current runtime settings to the config file\n"
+	<< "  scene <background> [<properties-json>] [<scaling>] [<key> <value> ...]\n"
+	<< "                                          Load a scene live with optional property overrides and settings\n"
 	<< "\n"
 	<< "Runtime keys:\n"
 	<< "  " << keys << "\n"
@@ -230,6 +256,9 @@ void printCommandUsage (const std::string& command, std::ostream& out) {
     } else if (command == "save") {
 	out << "Usage: lwpectl [options] save\n"
 	    << "Write the current runtime settings back to the engine's config file.\n";
+    } else if (command == "scene") {
+	out << "Usage: lwpectl [options] scene <background> [<properties-json>] [<scaling>] [<key> <value> ...]\n"
+	    << "Load a background scene and property overrides live, optionally applying runtime settings too.\n";
     } else {
 	out << "Unknown command '" << command << "'. Use lwpectl --help for the command list.\n";
     }
@@ -247,7 +276,8 @@ std::filesystem::path RuntimeControl::socketPathForPid (const int pid) {
     return runtimeDirectory () / (std::to_string (pid) + ".sock");
 }
 
-RuntimeControl::Server::Server (ApplicationContext& context) : m_context (context) { }
+RuntimeControl::Server::Server (ApplicationContext& context, SetSceneCallback setScene) :
+    m_context (context), m_setScene (std::move (setScene)) { }
 
 RuntimeControl::Server::~Server () { this->stop (); }
 
@@ -406,6 +436,38 @@ std::string RuntimeControl::Server::handleRequest (const std::string& request) {
 	return "ok\n" + key + " = " + formatted + "\n";
     }
 
+    if (command == "scene") {
+	if (!this->m_setScene) {
+	    return "err live scene switching is not available\n";
+	}
+	try {
+	    const auto payload = WallpaperEngine::Data::JSON::JSON::parse (rest);
+	    if (!payload.is_object ()) {
+		return "err scene request must be a JSON object\n";
+	    }
+	    const std::string background = payload.value ("background", std::string {});
+	    if (background.empty ()) {
+		return "err scene request is missing background\n";
+	    }
+	    std::map<std::string, std::string> properties;
+	    if (const auto it = payload.find ("properties"); it != payload.end () && !it->is_null ()) {
+		if (!it->is_object ()) {
+		    return "err scene properties must be a JSON object\n";
+		}
+		for (const auto& [key, value] : it->items ()) {
+		    properties[key] = jsonToPropertyString (value);
+		}
+	    }
+	    const std::string scaling = payload.value ("scaling", std::string {});
+	    if (!this->m_setScene (background, properties, scaling, error)) {
+		return "err " + error + "\n";
+	    }
+	    return "ok\nScene loaded\n";
+	} catch (const std::exception& e) {
+	    return "err invalid scene request: " + std::string (e.what ()) + "\n";
+	}
+    }
+
     if (command == "reload") {
 	if (!this->m_context.reloadRuntimeConfig (error)) {
 	    return "err " + error + "\n";
@@ -532,6 +594,55 @@ int RuntimeControl::runClient (const std::vector<std::string>& args) {
 	    return 1;
 	}
 	std::cout << payload;
+	return 0;
+    }
+
+    if (command == "scene") {
+	if (index >= args.size ()) {
+	    std::cerr << "lwpectl: usage: scene <background> [<properties-json>] [<scaling>] [<key> <value> ...]\n";
+	    return 1;
+	}
+	const std::string background = args[index++];
+	std::string propertiesJson = "{}";
+	if (index < args.size () && !args[index].empty () && args[index].front () == '{') {
+	    propertiesJson = args[index++];
+	}
+	std::string scaling;
+	if (index < args.size ()
+	    && (args[index] == "default" || args[index] == "fill" || args[index] == "fit"
+		|| args[index] == "stretch")) {
+	    scaling = args[index++];
+	}
+	if ((args.size () - index) % 2 != 0) {
+	    std::cerr << "lwpectl: usage: scene <background> [<properties-json>] [<scaling>] [<key> <value> ...]\n";
+	    return 1;
+	}
+	try {
+	    WallpaperEngine::Data::JSON::JSON request = WallpaperEngine::Data::JSON::JSON::object ();
+	    request["background"] = background;
+	    request["properties"] = WallpaperEngine::Data::JSON::JSON::parse (propertiesJson);
+	    if (!scaling.empty ()) {
+		request["scaling"] = scaling;
+	    }
+	    std::string payload;
+	    if (!requestSocket (socketPath, "scene " + request.dump (), payload, error)) {
+		std::cerr << "lwpectl: " << error << "\n";
+		return 1;
+	    }
+	    if (!payload.empty ()) {
+		std::cout << payload;
+	    }
+	} catch (const std::exception& e) {
+	    std::cerr << "lwpectl: invalid scene request: " << e.what () << "\n";
+	    return 1;
+	}
+	for (std::size_t i = index; i + 1 < args.size (); i += 2) {
+	    std::string payload;
+	    if (!requestSocket (socketPath, "set " + args[i] + " " + args[i + 1], payload, error)) {
+		std::cerr << "lwpectl: " << error << "\n";
+		return 1;
+	    }
+	}
 	return 0;
     }
 

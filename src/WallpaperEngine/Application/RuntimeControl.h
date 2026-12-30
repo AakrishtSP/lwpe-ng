@@ -1,6 +1,8 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -17,7 +19,12 @@ namespace RuntimeControl {
     /** Non-blocking Unix socket server polled from the render loop. */
     class Server {
     public:
-	explicit Server (ApplicationContext& context);
+	using SetSceneCallback = std::function<bool (
+	    const std::string& background, const std::map<std::string, std::string>& properties,
+	    const std::string& scaling, std::string& error
+	)>;
+
+	explicit Server (ApplicationContext& context, SetSceneCallback setScene = {});
 	~Server ();
 
 	Server (const Server&) = delete;
@@ -33,6 +40,7 @@ namespace RuntimeControl {
 	std::string handleRequest (const std::string& request);
 
 	ApplicationContext& m_context;
+	SetSceneCallback m_setScene;
 	int m_fd = -1;
 	std::filesystem::path m_socketPath;
     };
