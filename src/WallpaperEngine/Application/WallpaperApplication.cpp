@@ -321,7 +321,14 @@ bool WallpaperApplication::setScene (
 	originalKeys.push_back (key);
     }
 
+    const bool sameBackground = this->m_context.screensUseBackground (originalKeys, backgroundPath);
+
     try {
+	// Reuse cached textures when only properties/scaling change on the same scene; otherwise
+	// drop them so replaced scenes don't keep their textures alive forever.
+	if (!sameBackground) {
+	    this->m_renderContext->clearTextureCache ();
+	}
 	this->m_context.settings.general.properties = properties;
 	this->m_context.settings.render.window.scalingMode = newScaling;
 	for (const auto& key : originalKeys) {
@@ -411,6 +418,9 @@ bool WallpaperApplication::setScene (
 	pending.clear ();
 	for (const auto& key : originalKeys) {
 	    this->m_backgrounds.erase ("__lwpe_pending_scene__" + key);
+	}
+	if (!sameBackground) {
+	    this->m_renderContext->clearTextureCache ();
 	}
 	this->m_context.settings.general.properties = oldProperties;
 	this->m_context.settings.render.window.scalingMode = oldWindowScaling;

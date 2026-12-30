@@ -40,6 +40,8 @@ public:
      * @param texture
      */
     void store (const std::string& name, std::shared_ptr<const TextureProvider> texture);
+    /** Drop cached scene textures (media thumbnails are kept); active objects keep their shared references. */
+    void clear ();
 
 private:
     /** The previous album thumbnail texture */

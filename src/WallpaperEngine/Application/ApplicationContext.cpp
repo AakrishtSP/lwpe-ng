@@ -1091,6 +1091,40 @@ std::filesystem::path ApplicationContext::translateBackground (const std::string
     return bgIdOrPath;
 }
 
+bool ApplicationContext::screensUseBackground (
+    const std::vector<std::string>& keys, const std::filesystem::path& background
+) const {
+    if (keys.empty ()) {
+	return false;
+    }
+
+    for (const auto& key : keys) {
+	std::filesystem::path current = this->settings.general.defaultBackground;
+
+	if (key.rfind ("span:", 0) == 0) {
+	    for (const auto& group : this->settings.general.spanGroups) {
+		if (!group.screens.empty () && "span:" + group.screens.front () == key) {
+		    if (!group.background.empty ()) {
+			current = group.background;
+		    }
+		    break;
+		}
+	    }
+	} else if (
+	    const auto it = this->settings.general.screenBackgrounds.find (key);
+	    it != this->settings.general.screenBackgrounds.end () && !it->second.empty ()
+	) {
+	    current = it->second;
+	}
+
+	if (current != background) {
+	    return false;
+	}
+    }
+
+    return true;
+}
+
 void ApplicationContext::validateAssets () {
     if (!this->settings.general.assets.empty ()) {
 	sLog.out (

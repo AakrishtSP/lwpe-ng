@@ -3,6 +3,8 @@
 
 #include "WallpaperEngine/Render/Shaders/ShaderUnit.h"
 
+#include <malloc.h>
+
 using namespace WallpaperEngine::Render::Shaders;
 
 TEST_CASE ("A conditional shader include only uses the sampler in its own branch") {
@@ -62,4 +64,44 @@ void main() {
     const std::string& compiled = fragment.compile ();
     CHECK (compiled.find ("in vec2 v_TexCoord_in;") != std::string::npos);
     CHECK (compiled.find ("vec2 v_TexCoord = v_TexCoord_in;") != std::string::npos);
+}
+
+TEST_CASE ("ShaderUnit frees parsed material parameters on destruction") {
+    auto files = std::make_unique<WallpaperEngine::FileSystem::Container> ();
+    const AssetLocator assets (std::move (files));
+    const ShaderConstantMap constants;
+    const TextureMap textures;
+    const ComboMap combos;
+    const ComboMap overrides;
+    const std::string source = R"(
+uniform vec4 g_Color; // {"material":"color","default":"1 1 1 1"}
+uniform float g_Amount; // {"material":"amount","default":0.5}
+uniform int g_Count; // {"material":"count","default":3}
+void main() {
+    gl_FragColor = g_Color * g_Amount;
+}
+)";
+    constexpr int iterations = 200;
+
+    // Warm up allocator bins before measuring live heap growth.
+    {
+	ShaderUnit warmup (
+	    GLSLContext::UnitType_Fragment, "leak-warmup.frag", source, assets, constants, textures, textures, combos,
+	    overrides
+	);
+	warmup.compile ();
+    }
+
+    const std::size_t before = mallinfo2 ().uordblks;
+
+    for (int i = 0; i < iterations; ++i) {
+	ShaderUnit fragment (
+	    GLSLContext::UnitType_Fragment, "leak.frag", source, assets, constants, textures, textures, combos,
+	    overrides
+	);
+	REQUIRE (fragment.getParameters ().size () == 3);
+    }
+
+    const std::size_t after = mallinfo2 ().uordblks;
+    CHECK (after <= before + 4096);
 }

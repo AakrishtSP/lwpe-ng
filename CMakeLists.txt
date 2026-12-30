@@ -619,6 +619,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/VectorBuilder.cpp
         src/WallpaperEngine/Testing/Cases/VisualEffects.cpp
         src/WallpaperEngine/Testing/Cases/RuntimeConfig.cpp
+        src/WallpaperEngine/Testing/Cases/SceneBackground.cpp
         src/WallpaperEngine/Testing/Cases/ShellCompletions.cpp)
 endif()
 

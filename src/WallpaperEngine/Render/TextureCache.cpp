@@ -96,3 +96,13 @@ std::shared_ptr<const TextureProvider> TextureCache::resolve (const std::string&
 void TextureCache::store (const std::string& name, std::shared_ptr<const TextureProvider> texture) {
     this->m_textureCache.insert_or_assign (name, texture);
 }
+
+void TextureCache::clear () {
+    for (auto it = this->m_textureCache.begin (); it != this->m_textureCache.end ();) {
+	if (!it->first.empty () && it->first.front () == '$') {
+	    ++it;
+	} else {
+	    it = this->m_textureCache.erase (it);
+	}
+    }
+}

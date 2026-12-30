@@ -65,26 +65,42 @@ CPass::~CPass () {
     glDeleteVertexArrays (1, &m_vao);
     this->m_vao = GL_NONE;
 
-    // destroy shader programs
-    if (!glIsProgram (this->m_programID)) {
-	return; // program already invalid or deleted
+    for (AttribEntry* attrib : this->m_attribs) {
+	delete attrib;
     }
+    this->m_attribs.clear ();
 
-    GLint shaderCount = 0;
-    glGetProgramiv (this->m_programID, GL_ATTACHED_SHADERS, &shaderCount);
+    for (UniformEntry* uniform : this->m_uniforms | std::views::values) {
+	delete uniform;
+    }
+    this->m_uniforms.clear ();
 
-    if (shaderCount > 0) {
-	std::vector<GLuint> attachedShaders (shaderCount);
-	glGetAttachedShaders (this->m_programID, shaderCount, nullptr, attachedShaders.data ());
+    for (ReferenceUniformEntry* uniform : this->m_referenceUniforms | std::views::values) {
+	delete uniform;
+    }
+    this->m_referenceUniforms.clear ();
 
-	for (GLuint s : attachedShaders) {
-	    if (glIsShader (s)) {
-		glDeleteShader (s);
+    delete this->m_shader;
+    this->m_shader = nullptr;
+
+    // destroy shader programs
+    if (glIsProgram (this->m_programID)) {
+	GLint shaderCount = 0;
+	glGetProgramiv (this->m_programID, GL_ATTACHED_SHADERS, &shaderCount);
+
+	if (shaderCount > 0) {
+	    std::vector<GLuint> attachedShaders (shaderCount);
+	    glGetAttachedShaders (this->m_programID, shaderCount, nullptr, attachedShaders.data ());
+
+	    for (GLuint s : attachedShaders) {
+		if (glIsShader (s)) {
+		    glDeleteShader (s);
+		}
 	    }
 	}
-    }
 
-    glDeleteProgram (this->m_programID);
+	glDeleteProgram (this->m_programID);
+    }
     this->m_programID = 0;
 }
 
@@ -1110,7 +1126,9 @@ template <typename T> void CPass::addUniform (const std::string& name, UniformTy
     T* newValue = new T (value);
 
     // uniform found, add it to the list
-    this->m_uniforms.insert_or_assign (name, new UniformEntry (id, name, type, newValue, 1));
+    this->m_uniforms.insert_or_assign (
+	name, new UniformEntry (id, name, type, newValue, 1, [newValue] () { delete newValue; })
+    );
 }
 
 template <typename T> void CPass::addUniform (const std::string& name, UniformType type, T* value, int count) {

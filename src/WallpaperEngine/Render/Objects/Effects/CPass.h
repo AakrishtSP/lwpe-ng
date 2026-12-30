@@ -97,14 +97,26 @@ private:
 
     class UniformEntry {
     public:
-	UniformEntry (const GLint id, std::string name, UniformType type, const void* value, int count) :
-	    id (id), name (std::move (name)), type (type), value (value), count (count) { }
+	UniformEntry (
+	    const GLint id, std::string name, UniformType type, const void* value, int count,
+	    std::function<void ()> cleanup = {}
+	) :
+	    id (id), name (std::move (name)), type (type), value (value), count (count), cleanup (std::move (cleanup)) {
+	}
+	~UniformEntry () {
+	    if (this->cleanup) {
+		this->cleanup ();
+	    }
+	}
+	UniformEntry (const UniformEntry&) = delete;
+	UniformEntry& operator= (const UniformEntry&) = delete;
 
 	const GLint id;
 	std::string name;
 	UniformType type;
 	const void* value;
 	int count;
+	std::function<void ()> cleanup;
 	// Last value uploaded to the GL program, so unchanged uniforms (most material
 	// constants on each SceneScript layer) don't issue redundant glUniform calls every frame.
 	mutable std::vector<uint8_t> uploadedValue;

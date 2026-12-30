@@ -76,6 +76,13 @@ ShaderUnit::ShaderUnit (
     this->preprocess ();
 }
 
+ShaderUnit::~ShaderUnit () {
+    for (Variables::ShaderVariable* parameter : this->m_parameters) {
+	delete parameter;
+    }
+    this->m_parameters.clear ();
+}
+
 void ShaderUnit::preprocess () {
     this->m_preprocessed = this->m_content;
     this->m_includes = "";

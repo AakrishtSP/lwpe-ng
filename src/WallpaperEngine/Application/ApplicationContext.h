@@ -48,6 +48,10 @@ public:
     /** Resolve a background id or path to the actual directory. */
     static std::filesystem::path translateBackground (const std::string& bgIdOrPath);
 
+    /** Whether every listed loaded-screen key currently points at the given background path. */
+    [[nodiscard]] bool
+    screensUseBackground (const std::vector<std::string>& keys, const std::filesystem::path& background) const;
+
     enum WINDOW_MODE {
 	/** Default window mode */
 	NORMAL_WINDOW = 0,
