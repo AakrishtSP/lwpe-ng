@@ -110,7 +110,8 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     m_texcoordCopy (GL_NONE), m_texcoordPass (GL_NONE), m_modelViewProjectionScreen (),
     m_modelViewProjectionPass (glm::mat4 (1.0)), m_modelViewProjectionCopy (), m_modelViewProjectionScreenInverse (),
     m_modelViewProjectionPassInverse (glm::inverse (m_modelViewProjectionPass)), m_modelViewProjectionCopyInverse (),
-    m_modelMatrix (), m_viewProjectionMatrix (), m_image (image), m_pos (), m_initialized (false) {
+    m_modelMatrix (), m_viewProjectionMatrix (), m_image (image), m_animatedAlpha (image.alpha->value->getFloat ()),
+    m_pos (), m_initialized (false) {
     // register any properties in use on this object
     this->registerProperty ("origin", *image.origin->value);
     this->registerProperty ("scale", *image.scale->value);
@@ -1495,6 +1496,14 @@ void CImage::render () {
 	return;
     }
 
+    if (this->m_image.alphaAnimation.has_value ()) {
+	this->m_animatedAlpha = std::clamp (
+	    this->m_image.alphaAnimation->sample (this->getScene ().getTime ()), 0.0f, 1.0f
+	);
+    }
+    // refresh g_Color4's backing storage; effect passes hold a pointer to it for per-frame updates
+    (void) this->getColor4 ();
+
     // hidden layers still render into their composite FBO when another layer depends on them;
     // shouldRenderFinalPass keeps them off the screen. A hidden parent hides the whole group.
     if (!this->isVisibleInHierarchy (false)) {
@@ -1593,7 +1602,13 @@ const float& CImage::getBrightness () const { return this->m_image.brightness->v
 
 const float& CImage::getUserAlpha () const { return this->m_image.alpha->value->getFloat (); }
 
-const float& CImage::getAlpha () const { return this->m_image.alpha->value->getFloat (); }
+const float& CImage::getAlpha () const {
+    if (this->m_image.alphaAnimation.has_value ()) {
+	return this->m_animatedAlpha;
+    }
+
+    return this->m_image.alpha->value->getFloat ();
+}
 
 const glm::vec3& CImage::getColor () const { return this->m_image.color->value->getVec3 (); }
 

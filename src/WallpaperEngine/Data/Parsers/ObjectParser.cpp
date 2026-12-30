@@ -12,6 +12,7 @@
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <glm/gtc/constants.hpp>
+#include <algorithm>
 #include <sstream>
 
 using namespace WallpaperEngine::Data::Parsers;
@@ -158,6 +159,8 @@ ObjectParser::parseImage (const JSON& it, const Project& project, ObjectData bas
     const auto& properties = project.properties;
     const auto& effects = it.optional ("effects");
     const auto& animationLayers = it.optional ("animationlayers");
+    const auto alphaIt = it.find ("alpha");
+    const auto alphaAnimation = alphaIt != it.end () ? parseScalarAnimation (*alphaIt) : std::nullopt;
 
     auto result = std::make_unique<Image> (
 	std::move (base),
@@ -166,6 +169,7 @@ ObjectParser::parseImage (const JSON& it, const Project& project, ObjectData bas
 	    .angles = it.user ("angles", properties, glm::vec3 (0.0f)),
 	    .visible = it.user ("visible", properties, true),
 	    .alpha = it.user ("alpha", properties, 1.0f),
+	    .alphaAnimation = alphaAnimation,
 	    .color = it.color ("color", properties, Builders::ColorBuilder::White),
 	    .alignment = it.optional ("horizontalalign", it.optional ("alignment", std::string ("center"))),
 	    .size = it.user ("size", properties, glm::vec2 (0.0f))->value->getVec2 (),
@@ -195,6 +199,67 @@ ObjectParser::parseImage (const JSON& it, const Project& project, ObjectData bas
 	if (instanceUserTextures.has_value ()) {
 	    const auto parsed = TextureParser::parseTextureMap (*instanceUserTextures);
 	    firstPass.usertextures.insert (parsed.begin (), parsed.end ());
+	}
+    }
+
+    return result;
+}
+
+std::optional<ScalarAnimation> ObjectParser::parseScalarAnimation (const JSON& property) {
+    if (!property.is_object ()) {
+	return std::nullopt;
+    }
+
+    const auto animationIt = property.find ("animation");
+
+    if (animationIt == property.end () || !animationIt->is_object ()) {
+	return std::nullopt;
+    }
+
+    const auto framesIt = animationIt->find ("c0");
+    const auto optionsIt = animationIt->find ("options");
+
+    if (framesIt == animationIt->end () || !framesIt->is_array ()) {
+	return std::nullopt;
+    }
+
+    ScalarAnimation result = {};
+
+    for (const auto& frame : *framesIt) {
+	if (!frame.is_object () || !frame.contains ("frame") || !frame.contains ("value")) {
+	    continue;
+	}
+
+	const auto frameIt = frame.find ("frame");
+	const auto valueIt = frame.find ("value");
+
+	if (!frameIt->is_number () || !valueIt->is_number ()) {
+	    continue;
+	}
+
+	result.keyframes.push_back (ScalarAnimationKeyframe {
+	    .frame = frameIt->get<float> (),
+	    .value = valueIt->get<float> (),
+	});
+    }
+
+    if (result.keyframes.empty ()) {
+	return std::nullopt;
+    }
+
+    std::sort (result.keyframes.begin (), result.keyframes.end (), [] (const auto& a, const auto& b) {
+	return a.frame < b.frame;
+    });
+
+    if (optionsIt != animationIt->end () && optionsIt->is_object ()) {
+	if (const auto fpsIt = optionsIt->find ("fps"); fpsIt != optionsIt->end () && fpsIt->is_number ()) {
+	    result.fps = std::max (1.0f, fpsIt->get<float> ());
+	}
+	if (const auto lengthIt = optionsIt->find ("length"); lengthIt != optionsIt->end () && lengthIt->is_number ()) {
+	    result.length = lengthIt->get<float> ();
+	}
+	if (const auto modeIt = optionsIt->find ("mode"); modeIt != optionsIt->end () && modeIt->is_string ()) {
+	    result.loop = modeIt->get<std::string> () == "loop";
 	}
     }
 

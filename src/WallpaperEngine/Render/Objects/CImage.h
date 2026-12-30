@@ -157,6 +157,7 @@ private:
     const Image& m_image;
     /** g_Color4 as Wallpaper Engine defines it: rgb = object color, a = object alpha */
     mutable glm::vec4 m_color4 { 1.0f };
+    float m_animatedAlpha = 1.0f;
 
     std::vector<Effects::CPass*> m_passes = {};
     std::vector<MaterialPassUniquePtr> m_virtualPassess = {};

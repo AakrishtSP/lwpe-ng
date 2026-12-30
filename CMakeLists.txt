@@ -600,6 +600,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/PauseSignals.cpp
         src/WallpaperEngine/Testing/Cases/BinaryParserHardening.cpp
         src/WallpaperEngine/Testing/Cases/ShaderStrayEndif.cpp
+        src/WallpaperEngine/Testing/Cases/PropertyAnimation.cpp
         src/WallpaperEngine/Testing/Cases/VectorBuilder.cpp)
 endif()
 

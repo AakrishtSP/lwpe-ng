@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <map>
 #include <optional>
 #include <string>
@@ -97,6 +99,52 @@ struct ImageAnimationLayer {
     bool additive = false;
 };
 
+struct ScalarAnimationKeyframe {
+    float frame = 0.0f;
+    float value = 0.0f;
+};
+
+/** Keyframed scalar property animation (currently used for image layer alpha fades). */
+struct ScalarAnimation {
+    std::vector<ScalarAnimationKeyframe> keyframes;
+    float fps = 30.0f;
+    float length = 0.0f;
+    bool loop = false;
+
+    [[nodiscard]] float sample (float time) const {
+	if (this->keyframes.empty ()) {
+	    return 0.0f;
+	}
+
+	float frame = time * this->fps;
+
+	if (this->loop && this->length > 0.0f) {
+	    frame = std::fmod (frame, this->length);
+	}
+
+	if (frame <= this->keyframes.front ().frame) {
+	    return this->keyframes.front ().value;
+	}
+
+	for (size_t i = 1; i < this->keyframes.size (); ++i) {
+	    const auto& previous = this->keyframes[i - 1];
+	    const auto& current = this->keyframes[i];
+
+	    if (frame <= current.frame) {
+		const float span = current.frame - previous.frame;
+
+		if (span <= 0.0f) {
+		    return current.value;
+		}
+
+		return previous.value + (current.value - previous.value) * ((frame - previous.frame) / span);
+	    }
+	}
+
+	return this->keyframes.back ().value;
+    }
+};
+
 struct ImageData {
     /** The scale of the image */
     UserSettingUniquePtr scale;
@@ -106,6 +154,8 @@ struct ImageData {
     UserSettingUniquePtr visible;
     /** The alpha of the image */
     UserSettingUniquePtr alpha;
+    /** Optional animated alpha track (e.g. scene intro fade layers) */
+    std::optional<ScalarAnimation> alphaAnimation;
     /** The color of the image */
     UserSettingUniquePtr color;
     // TODO: WRITE A COUPLE OF ENUMS FOR THIS

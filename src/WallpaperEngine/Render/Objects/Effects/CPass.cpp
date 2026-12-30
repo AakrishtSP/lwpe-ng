@@ -123,6 +123,10 @@ std::shared_ptr<const CFBO> CPass::resolveFBO (const std::string& name) const {
     return fbo;
 }
 
+bool CPass::isFeedbackTarget (const TextureProvider* texture) const {
+    return texture != nullptr && this->m_drawTo != nullptr && texture == this->m_drawTo.get ();
+}
+
 void CPass::setupRenderFramebuffer () const {
     // set the framebuffer we're drawing to
     glBindFramebuffer (GL_FRAMEBUFFER, this->m_drawTo->getFramebuffer ());
@@ -219,7 +223,7 @@ std::shared_ptr<const TextureProvider> CPass::resolveTexture0 () {
 	return texture0;
     }
 
-    auto& chain = it->second;
+    auto chain = it->second;
 
     do {
 	texture0 = chain->texture;
@@ -232,7 +236,7 @@ std::shared_ptr<const TextureProvider> CPass::resolveTexture0 () {
 	    if (this->m_input != nullptr && this->m_input->isReady ()) {
 		return this->m_input;
 	    }
-	} else if (texture0->isReady ()) {
+	} else if (!this->isFeedbackTarget (texture0.get ()) && texture0->isReady ()) {
 	    return texture0;
 	}
 
@@ -306,7 +310,7 @@ void CPass::bindTextureOverrides (uint32_t currentTexture, std::shared_ptr<const
 		    expectedTexture = this->m_input;
 		    break;
 		}
-	    } else if (expectedTexture->isReady ()) {
+	    } else if (!this->isFeedbackTarget (expectedTexture.get ()) && expectedTexture->isReady ()) {
 		break;
 	    }
 
@@ -1031,9 +1035,9 @@ void CPass::setupUniforms () {
     if (!hasUserAlphaConstant (this->m_override.constants) && !hasUserAlphaConstant (this->m_pass.constants)) {
         this->addUniform ("g_UserAlpha", renderable.getUserAlpha ());
     }
-    this->addUniform ("g_Alpha", renderable.getAlpha ());
-    this->addUniform ("g_Color", renderable.getColor ());
-    this->addUniform ("g_Color4", renderable.getColor4 ());
+    this->addUniform ("g_Alpha", &renderable.getAlpha ());
+    this->addUniform ("g_Color", &renderable.getColor ());
+    this->addUniform ("g_Color4", &renderable.getColor4 ());
     if (!this->m_uniforms.contains ("g_CompositeColor")) {
 	this->addUniform ("g_CompositeColor", renderable.getCompositeColor ());
     }

@@ -32,6 +32,7 @@ private:
     static ComboMap parseComboMap (const JSON& it);
     static std::vector<ImageAnimationLayerUniquePtr> parseAnimationLayers (const JSON& it, const Project& project);
     static ImageAnimationLayerUniquePtr parseAnimationLayer (const JSON& it, const Project& project);
+    static std::optional<ScalarAnimation> parseScalarAnimation (const JSON& property);
 
     // Particle parsing helpers
     static ParticleEmitter parseParticleEmitter (const JSON& it);
