@@ -222,6 +222,10 @@ private:
     uint32_t m_nextFrameScreenshot = 0;
     std::chrono::steady_clock::time_point m_screenshotDeadline {};
     uint32_t m_screenshotReadyFrame = 0;
+    /** Accumulated playback-scaled time used when playbackRate != 1 */
+    double m_playbackTime = 0.0;
+    /** Last real render time fed into the playback clock, -1 until the next sample */
+    double m_lastRenderTime = -1.0;
     std::chrono::steady_clock::time_point m_pauseStart {};
     GLuint m_destinationFramebuffer = 0;
 };

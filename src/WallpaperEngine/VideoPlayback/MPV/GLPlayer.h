@@ -4,9 +4,9 @@
 #include "WallpaperEngine/Render/RenderContext.h"
 
 #include <GL/glew.h>
+#include <cstdint>
 #include <mpv/client.h>
 #include <mpv/render.h>
-#include <cstdint>
 #include <string>
 
 namespace WallpaperEngine::VideoPlayback::MPV {
@@ -81,6 +81,7 @@ protected:
     mpv_handle* m_handle = nullptr;
     mpv_render_context* m_renderContext = nullptr;
     double m_volume = 0.0f;
+    double m_playbackRate = 1.0;
     bool m_muted = false;
     bool m_untimed = false;
     bool m_paused = false;

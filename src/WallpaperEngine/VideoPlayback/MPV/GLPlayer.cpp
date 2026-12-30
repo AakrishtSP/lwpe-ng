@@ -232,11 +232,10 @@ void GLPlayer::render () const {
     // 24fps content on 60Hz outputs.
     int block_for_target_time = 0;
 
-    mpv_render_param params[]
-	= { { MPV_RENDER_PARAM_OPENGL_FBO, &fbo },
-	    { MPV_RENDER_PARAM_FLIP_Y, &flip_y },
-	    { MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block_for_target_time },
-	    { MPV_RENDER_PARAM_INVALID, nullptr } };
+    mpv_render_param params[] = { { MPV_RENDER_PARAM_OPENGL_FBO, &fbo },
+				  { MPV_RENDER_PARAM_FLIP_Y, &flip_y },
+				  { MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block_for_target_time },
+				  { MPV_RENDER_PARAM_INVALID, nullptr } };
 
     // Remember whether mpv had a decoded frame ready for this render pass; --screenshot uses
     // this to avoid capturing a video wallpaper before its first frame made it into the FBO
@@ -250,19 +249,20 @@ void GLPlayer::render () const {
     if (this->m_untimed && hasNewFrame) {
 	if (this->m_videoFps <= 0.0) {
 	    double fps = 0.0;
-	    if (mpv_get_property (this->m_handle, "container-fps", MPV_FORMAT_DOUBLE, &fps) != 0
-		|| fps <= 1.0 || fps > 240.0) {
+	    if (mpv_get_property (this->m_handle, "container-fps", MPV_FORMAT_DOUBLE, &fps) != 0 || fps <= 1.0
+		|| fps > 240.0) {
 		fps = 0.0;
-		if (mpv_get_property (this->m_handle, "estimated-vf-fps", MPV_FORMAT_DOUBLE, &fps) != 0
-		    || fps <= 1.0 || fps > 240.0) {
+		if (mpv_get_property (this->m_handle, "estimated-vf-fps", MPV_FORMAT_DOUBLE, &fps) != 0 || fps <= 1.0
+		    || fps > 240.0) {
 		    fps = 60.0;
 		}
 	    }
 	    this->m_videoFps = fps;
 	}
 
-	const double period = 1.0 / this->m_videoFps;
-	const double now = std::chrono::duration<double> (std::chrono::steady_clock::now ().time_since_epoch ()).count ();
+	const double period = 1.0 / (this->m_videoFps * std::max (0.01, this->m_playbackRate));
+	const double now
+	    = std::chrono::duration<double> (std::chrono::steady_clock::now ().time_since_epoch ()).count ();
 
 	// First frame, or resuming after a stall: start pacing from now
 	if (!this->m_frameTimingInit || now - this->m_nextVideoFrameDue > 0.25) {
@@ -375,8 +375,8 @@ void GLPlayer::init () {
 	const int outputHeight = this->getContext ().getOutput ().getFullHeight ();
 	const int maxWidth = std::min (1920, outputWidth > 0 ? outputWidth : 1920);
 	const int maxHeight = std::min (1080, outputHeight > 0 ? outputHeight : 1080);
-	if (this->m_doWeOwnFramebuffer
-	    && (this->m_width > maxWidth || this->m_height > maxHeight) && maxWidth > 0 && maxHeight > 0) {
+	if (this->m_doWeOwnFramebuffer && (this->m_width > maxWidth || this->m_height > maxHeight) && maxWidth > 0
+	    && maxHeight > 0) {
 	    const std::string vf = "scale=w=" + std::to_string (maxWidth) + ":h=" + std::to_string (maxHeight)
 		+ ":force_original_aspect_ratio=decrease";
 	    mpv_set_option_string (this->m_handle, "vf", vf.c_str ());
@@ -404,6 +404,13 @@ void GLPlayer::init () {
     mpv_set_property_string (this->m_handle, "hwdec", hwdec.c_str ());
     mpv_set_property_string (this->m_handle, "loop", "inf");
     mpv_set_property (this->m_handle, "volume", MPV_FORMAT_DOUBLE, &this->m_volume);
+    this->m_playbackRate = std::clamp (
+	static_cast<double> (this->getContext ().getApp ().getContext ().settings.render.playbackRate), 0.05, 10.0
+    );
+    // Untimed texture videos are paced by our own clock below, so only timed videos use mpv's speed
+    if (!this->m_untimed) {
+	mpv_set_property (this->m_handle, "speed", MPV_FORMAT_DOUBLE, &this->m_playbackRate);
+    }
 
     // initialize gl context for mpv
     mpv_opengl_init_params gl_init_params { get_proc_address, this };
@@ -476,6 +483,7 @@ void GLPlayer::stop () {
     this->m_hasFrame = false;
     this->m_frameSerial = 0;
     this->m_frameTimingInit = false;
+    this->m_playbackRate = 1.0;
     this->m_videoFps = 0.0;
     this->m_nextVideoFrameDue = 0.0;
     this->m_renderWidth = 0;

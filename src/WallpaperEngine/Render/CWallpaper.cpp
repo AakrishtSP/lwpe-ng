@@ -4,8 +4,10 @@
 #include "WallpaperEngine/Render/Wallpapers/CVideo.h"
 #include "WallpaperEngine/Render/Wallpapers/CWeb.h"
 
+#include "WallpaperEngine/Assets/AssetLoadException.h"
 #include "WallpaperEngine/Data/Model/Project.h"
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
+#include "WallpaperEngine/Render/VisualEffects.h"
 
 #include <cmath>
 
@@ -110,15 +112,113 @@ void CWallpaper::setupShaders () {
     // reserve shaders in OpenGL
     const GLuint fragmentShaderID = glCreateShader (GL_FRAGMENT_SHADER);
 
-    // give shader's source code to OpenGL to be compiled
-    sourcePointer = "#version 330\n"
-		    "precision highp float;\n"
-		    "uniform sampler2D g_Texture0;\n"
-		    "in vec2 v_TexCoord;\n"
-		    "out vec4 out_FragColor;\n"
-		    "void main () {\n"
-		    "out_FragColor = texture (g_Texture0, v_TexCoord);\n"
-		    "}";
+    // Final composite: optional FXAA, color correction and Wallpaper Engine LUT image filters
+    const std::string fragmentSource = R"GLSL(#version 330
+precision highp float;
+
+uniform sampler2D g_Texture0;
+uniform sampler2D g_Lut;
+uniform vec2 u_TexelSize;
+uniform int u_FXAA;
+uniform int u_ColorCorrect;
+uniform float u_Brightness;
+uniform float u_Contrast;
+uniform float u_Saturation;
+uniform float u_HueShift;
+uniform float u_LutStrength;
+
+in vec2 v_TexCoord;
+out vec4 out_FragColor;
+
+vec3 hsv2rgb(vec3 c) {
+    vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+    return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+
+vec3 rgb2hsv(vec3 RGB) {
+    vec4 P = (RGB.g < RGB.b) ? vec4(RGB.bg, -1.0, 2.0 / 3.0) : vec4(RGB.gb, 0.0, -1.0 / 3.0);
+    vec4 Q = (RGB.r < P.x) ? vec4(P.xyw, RGB.r) : vec4(RGB.r, P.yzx);
+    float C = Q.x - min(Q.w, Q.y);
+    float H = abs((Q.w - Q.y) / (6.0 * C + 1e-10) + Q.z);
+    vec3 HCV = vec3(H, C, Q.x);
+    float S = HCV.y / (HCV.z + 1e-10);
+    return vec3(HCV.x, S, HCV.z);
+}
+
+vec3 sampleLut(vec3 color) {
+    const float N = 32.0;
+    color = clamp(color, 0.0, 1.0);
+    float blue = color.b * (N - 1.0);
+    float b0 = floor(blue);
+    float b1 = min(b0 + 1.0, N - 1.0);
+    float fraction = blue - b0;
+    float x = (color.r * (N - 1.0) + 0.5) / N;
+    float y0 = (b0 * N + color.g * (N - 1.0) + 0.5) / (N * N);
+    float y1 = (b1 * N + color.g * (N - 1.0) + 0.5) / (N * N);
+    vec3 first = texture(g_Lut, vec2(x, y0)).rgb;
+    vec3 second = texture(g_Lut, vec2(x, y1)).rgb;
+    return mix(first, second, fraction);
+}
+
+vec3 applyColorCorrection(vec3 color) {
+    color = mix(vec3(0.5), color, u_Contrast);
+    vec3 hsv = rgb2hsv(color);
+    hsv.z *= u_Brightness;
+    hsv.y *= u_Saturation;
+    hsv.x = fract(hsv.x + u_HueShift + 1.0);
+    color = hsv2rgb(hsv);
+    if (u_LutStrength > 0.0) {
+        vec3 filtered = sampleLut(color);
+        color = mix(color, filtered, u_LutStrength);
+    }
+    return color;
+}
+
+vec3 sampleFXAA(vec2 uv) {
+    vec2 clampedUv = clamp(uv, vec2(0.0), vec2(1.0));
+    vec3 rgbM = texture(g_Texture0, clampedUv).rgb;
+    vec3 rgbNW = texture(g_Texture0, clamp(clampedUv + vec2(-1.0, -1.0) * u_TexelSize, vec2(0.0), vec2(1.0))).rgb;
+    vec3 rgbNE = texture(g_Texture0, clamp(clampedUv + vec2(1.0, -1.0) * u_TexelSize, vec2(0.0), vec2(1.0))).rgb;
+    vec3 rgbSW = texture(g_Texture0, clamp(clampedUv + vec2(-1.0, 1.0) * u_TexelSize, vec2(0.0), vec2(1.0))).rgb;
+    vec3 rgbSE = texture(g_Texture0, clamp(clampedUv + vec2(1.0, 1.0) * u_TexelSize, vec2(0.0), vec2(1.0))).rgb;
+    vec3 lumaWeights = vec3(0.299, 0.587, 0.114);
+    float lumaM = dot(rgbM, lumaWeights);
+    float lumaNW = dot(rgbNW, lumaWeights);
+    float lumaNE = dot(rgbNE, lumaWeights);
+    float lumaSW = dot(rgbSW, lumaWeights);
+    float lumaSE = dot(rgbSE, lumaWeights);
+    float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+    float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+    vec2 dir;
+    dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+    dir.y = ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+    float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * (0.25 / 8.0), 1.0 / 128.0);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * u_TexelSize;
+    vec3 rgbA = 0.5 * (
+        texture(g_Texture0, clamp(clampedUv + dir * (1.0 / 3.0 - 0.5), vec2(0.0), vec2(1.0))).rgb +
+        texture(g_Texture0, clamp(clampedUv + dir * (2.0 / 3.0 - 0.5), vec2(0.0), vec2(1.0))).rgb);
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (
+        texture(g_Texture0, clamp(clampedUv + dir * -0.5, vec2(0.0), vec2(1.0))).rgb +
+        texture(g_Texture0, clamp(clampedUv + dir * 0.5, vec2(0.0), vec2(1.0))).rgb);
+    float lumaB = dot(rgbB, lumaWeights);
+    return (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
+}
+
+void main() {
+    vec4 center = texture(g_Texture0, v_TexCoord);
+    vec3 color = center.rgb;
+    if (u_FXAA != 0) {
+        color = sampleFXAA(v_TexCoord);
+    }
+    if (u_ColorCorrect != 0) {
+        color = applyColorCorrection(color);
+    }
+    out_FragColor = vec4(color, center.a);
+}
+)GLSL";
+    sourcePointer = fragmentSource.c_str ();
 
     glShaderSource (fragmentShaderID, 1, &sourcePointer, nullptr);
     glCompileShader (fragmentShaderID);
@@ -178,10 +278,38 @@ void CWallpaper::setupShaders () {
     glDeleteShader (vertexShaderID);
     glDeleteShader (fragmentShaderID);
 
-    // get textures
+    // get textures and uniforms
     this->g_Texture0 = glGetUniformLocation (this->m_shader, "g_Texture0");
+    this->g_Lut = glGetUniformLocation (this->m_shader, "g_Lut");
     this->a_Position = glGetAttribLocation (this->m_shader, "a_Position");
     this->a_TexCoord = glGetAttribLocation (this->m_shader, "a_TexCoord");
+    this->u_TexelSize = glGetUniformLocation (this->m_shader, "u_TexelSize");
+    this->u_FXAA = glGetUniformLocation (this->m_shader, "u_FXAA");
+    this->u_ColorCorrect = glGetUniformLocation (this->m_shader, "u_ColorCorrect");
+    this->u_Brightness = glGetUniformLocation (this->m_shader, "u_Brightness");
+    this->u_Contrast = glGetUniformLocation (this->m_shader, "u_Contrast");
+    this->u_Saturation = glGetUniformLocation (this->m_shader, "u_Saturation");
+    this->u_HueShift = glGetUniformLocation (this->m_shader, "u_HueShift");
+    this->u_LutStrength = glGetUniformLocation (this->m_shader, "u_LutStrength");
+}
+
+void CWallpaper::ensureFilterLut () {
+    const auto& filter = this->getContext ().getApp ().getContext ().settings.render.imageFilter;
+    if (filter == this->m_loadedFilter) {
+	return;
+    }
+    this->m_loadedFilter = filter;
+    this->m_filterLut = nullptr;
+    if (filter.empty ()) {
+	return;
+    }
+    try {
+	this->m_filterLut = this->getContext ().resolveTexture ("lut/" + filter);
+    } catch (const AssetLoadException& error) {
+	sLog.error ("Cannot load image filter ", filter, ": ", error.what ());
+    } catch (const std::exception& error) {
+	sLog.error ("Cannot load image filter ", filter, ": ", error.what ());
+    }
 }
 
 void CWallpaper::setDestinationFramebuffer (GLuint framebuffer) { this->m_destFramebuffer = framebuffer; }
@@ -295,10 +423,28 @@ void CWallpaper::render (
 	}
 
 	drawViewport = {
-	    viewport.x + (viewport.z - drawWidth) / 2, viewport.y + (viewport.w - drawHeight) / 2, drawWidth,
+	    viewport.x + (viewport.z - drawWidth) / 2,
+	    viewport.y + (viewport.w - drawHeight) / 2,
+	    drawWidth,
 	    drawHeight,
 	};
     }
+
+    const auto& renderSettings = this->getContext ().getApp ().getContext ().settings.render;
+    if (renderSettings.positionX != 0.0f || renderSettings.positionY != 0.0f) {
+	drawViewport
+	    = VisualEffects::applyPositionOffset (drawViewport, renderSettings.positionX, renderSettings.positionY);
+    }
+
+    const bool hasFilter = !renderSettings.imageFilter.empty ();
+    const bool colorEffects = VisualEffects::hasColorAdjustments (
+	renderSettings.brightness, renderSettings.contrast, renderSettings.saturation, renderSettings.hueShift,
+	renderSettings.imageFilter
+    );
+    if (hasFilter) {
+	this->ensureFilterLut ();
+    }
+    const bool postProcess = renderSettings.fxaa || colorEffects;
 
     glBindFramebuffer (GL_FRAMEBUFFER, this->m_destFramebuffer);
 
@@ -313,9 +459,8 @@ void CWallpaper::render (
     glViewport (drawViewport.x, drawViewport.y, drawViewport.z, drawViewport.w);
 
     // Straight fullscreen copy: a framebuffer blit avoids a shader pass over every pixel
-    const bool fullTextureCopy = !this->m_spanInfo.has_value () && drawViewport == viewport
-	&& ustart == 0.0f && uend == 1.0f
-	&& ((vstart == 0.0f && vend == 1.0f) || (vstart == 1.0f && vend == 0.0f));
+    const bool fullTextureCopy = !this->m_spanInfo.has_value () && drawViewport == viewport && !postProcess
+	&& ustart == 0.0f && uend == 1.0f && ((vstart == 0.0f && vend == 1.0f) || (vstart == 1.0f && vend == 0.0f));
     if (fullTextureCopy && this->m_sceneFBO != nullptr) {
 	const GLint sw = static_cast<GLint> (this->m_sceneFBO->getRealWidth ());
 	const GLint sh = static_cast<GLint> (this->m_sceneFBO->getRealHeight ());
@@ -340,11 +485,30 @@ void CWallpaper::render (
     glDisable (GL_BLEND);
     glDisable (GL_DEPTH_TEST);
     glDisable (GL_CULL_FACE);
-    // do not use any shader
     glUseProgram (this->m_shader);
     // activate scene texture
     glActiveTexture (GL_TEXTURE0);
     glBindTexture (GL_TEXTURE_2D, this->getWallpaperTexture ());
+    glUniform1i (this->g_Texture0, 0);
+
+    // optional LUT image filter texture
+    const GLuint lutTexture = this->m_filterLut != nullptr ? this->m_filterLut->getTextureID (0) : GL_NONE;
+    glActiveTexture (GL_TEXTURE1);
+    glBindTexture (GL_TEXTURE_2D, lutTexture);
+    glUniform1i (this->g_Lut, 1);
+
+    const float fboWidth = this->m_sceneFBO != nullptr ? static_cast<float> (this->m_sceneFBO->getRealWidth ()) : 1.0f;
+    const float fboHeight
+	= this->m_sceneFBO != nullptr ? static_cast<float> (this->m_sceneFBO->getRealHeight ()) : 1.0f;
+    glUniform2f (this->u_TexelSize, 1.0f / std::max (1.0f, fboWidth), 1.0f / std::max (1.0f, fboHeight));
+    glUniform1i (this->u_FXAA, renderSettings.fxaa ? 1 : 0);
+    glUniform1i (this->u_ColorCorrect, colorEffects ? 1 : 0);
+    glUniform1f (this->u_Brightness, renderSettings.brightness);
+    glUniform1f (this->u_Contrast, renderSettings.contrast);
+    glUniform1f (this->u_Saturation, renderSettings.saturation);
+    glUniform1f (this->u_HueShift, renderSettings.hueShift / 360.0f);
+    glUniform1f (this->u_LutStrength, lutTexture != GL_NONE ? renderSettings.filterStrength : 0.0f);
+
     // set uniforms and attribs
     glEnableVertexAttribArray (this->a_TexCoord);
     glBindBuffer (GL_ARRAY_BUFFER, this->m_texCoordBuffer);
@@ -355,10 +519,10 @@ void CWallpaper::render (
     glBindBuffer (GL_ARRAY_BUFFER, this->m_positionBuffer);
     glVertexAttribPointer (this->a_Position, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
 
-    glUniform1i (this->g_Texture0, 0);
     // write the framebuffer as is to the screen
     glBindBuffer (GL_ARRAY_BUFFER, this->m_texCoordBuffer);
     glDrawArrays (GL_TRIANGLES, 0, 6);
+    glActiveTexture (GL_TEXTURE0);
 
 #if !NDEBUG
     glPopDebugGroup ();

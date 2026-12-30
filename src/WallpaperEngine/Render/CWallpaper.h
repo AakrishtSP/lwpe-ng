@@ -181,14 +181,27 @@ protected:
     GLuint m_vaoBuffer = GL_NONE;
 
 private:
+    /** Ensure the configured Wallpaper Engine LUT filter texture is loaded */
+    void ensureFilterLut ();
     /** The texture used for the scene output */
     GLuint m_texCoordBuffer = GL_NONE;
     GLuint m_positionBuffer = GL_NONE;
     GLuint m_shader = GL_NONE;
     // shader variables
     GLint g_Texture0 = GL_NONE;
+    GLint g_Lut = GL_NONE;
     GLint a_Position = GL_NONE;
     GLint a_TexCoord = GL_NONE;
+    GLint u_TexelSize = GL_NONE;
+    GLint u_FXAA = GL_NONE;
+    GLint u_ColorCorrect = GL_NONE;
+    GLint u_Brightness = GL_NONE;
+    GLint u_Contrast = GL_NONE;
+    GLint u_Saturation = GL_NONE;
+    GLint u_HueShift = GL_NONE;
+    GLint u_LutStrength = GL_NONE;
+    std::shared_ptr<const TextureProvider> m_filterLut = nullptr;
+    std::string m_loadedFilter = "";
     /** The framebuffer to draw the background to */
     GLuint m_destFramebuffer = GL_NONE;
     /** Setups OpenGL's shaders for this wallpaper backbuffer */

@@ -56,6 +56,11 @@ MipmapSharedPtr TextureParser::parseMipmap (const BinaryReader& file, const Text
     result->width = file.nextUInt32 ();
     result->height = file.nextUInt32 ();
 
+    // 3D LUT textures store a depth value after the mipmap dimensions
+    if (header.flags & TextureFlags_Lut) {
+	std::ignore = file.nextUInt32 ();
+    }
+
     if (header.containerVersion == ContainerVersion_TEXB0004 || header.containerVersion == ContainerVersion_TEXB0003
 	|| header.containerVersion == ContainerVersion_TEXB0002) {
 	result->compression = file.nextUInt32 ();
@@ -221,6 +226,10 @@ void TextureParser::parseTextureHeader (Texture& header, const BinaryReader& fil
 
     // ignore some more bytes
     std::ignore = file.nextUInt32 ();
+    if (header.flags & TextureFlags_Lut) {
+	// 3D LUT textures add one extra header field before the TEXB container
+	std::ignore = file.nextUInt32 ();
+    }
 }
 
 void TextureParser::parseContainer (Texture& header, const BinaryReader& file) {

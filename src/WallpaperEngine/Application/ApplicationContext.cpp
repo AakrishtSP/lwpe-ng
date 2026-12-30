@@ -3,9 +3,11 @@
 #include "Steam/FileSystem/FileSystem.h"
 #include "WallpaperEngine/Data/JSON.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Render/VisualEffects.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -19,6 +21,24 @@
 
 #define WORKSHOP_APP_ID 431960
 #define APP_DIRECTORY "wallpaper_engine"
+
+namespace {
+float parseFloatOption (const char* option, const std::string& value) {
+    try {
+	size_t consumed = 0;
+	const float parsed = std::stof (value, &consumed);
+	if (consumed != value.size () || !std::isfinite (parsed)) {
+	    sLog.exception ("Invalid numeric value for ", option, ": ", value);
+	}
+	return parsed;
+    } catch (const std::invalid_argument&) {
+	sLog.exception ("Invalid numeric value for ", option, ": ", value);
+    } catch (const std::out_of_range&) {
+	sLog.exception ("Out-of-range numeric value for ", option, ": ", value);
+    }
+    return 0.0f;
+}
+} // namespace
 
 using namespace WallpaperEngine::Application;
 using WallpaperEngine::Data::JSON::JSON;
@@ -130,8 +150,7 @@ ApplicationContext::PlaylistSettings ApplicationContext::parsePlaylistSettings (
     PlaylistSettings settings;
     const auto settingsJson = playlistJson.optional ("settings");
     const uint32_t delay = settingsJson ? settingsJson->optional<uint32_t> ("delay", 60) : 60;
-    const std::string timeunit
-	= settingsJson ? settingsJson->optional<std::string> ("timeunit", "minutes") : "minutes";
+    const std::string timeunit = settingsJson ? settingsJson->optional<std::string> ("timeunit", "minutes") : "minutes";
     settings.delaySeconds = playlistDelaySeconds (delay, timeunit);
     settings.mode = settingsJson ? settingsJson->optional<std::string> ("mode", "timer") : "timer";
     settings.order = settingsJson ? settingsJson->optional<std::string> ("order", "sequential") : "sequential";
@@ -508,6 +527,83 @@ void ApplicationContext::loadSettingsFromArgv () {
 	    }
 	});
 
+    auto& visualGroup = program.add_group ("Visual options");
+
+    visualGroup.add_argument ("--position-x")
+	.help ("Horizontal image offset as a fraction of the output width (-1 to 1)")
+	.default_value ("0")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.render.positionX
+		= WallpaperEngine::Render::VisualEffects::clampPosition (parseFloatOption ("--position-x", value));
+	});
+
+    visualGroup.add_argument ("--position-y")
+	.help ("Vertical image offset as a fraction of the output height (-1 to 1, positive moves down)")
+	.default_value ("0")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.render.positionY
+		= WallpaperEngine::Render::VisualEffects::clampPosition (parseFloatOption ("--position-y", value));
+	});
+
+    visualGroup.add_argument ("--playback-rate")
+	.help ("Playback speed multiplier for scenes and videos (1 = normal, 0.5 = half speed, 2 = double)")
+	.default_value ("1")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.render.playbackRate = WallpaperEngine::Render::VisualEffects::clampPlaybackRate (
+		parseFloatOption ("--playback-rate", value)
+	    );
+	});
+
+    visualGroup.add_argument ("--antialias")
+	.help ("Final-pass anti-aliasing: off or fxaa")
+	.choices ("off", "fxaa")
+	.default_value (std::string ("off"))
+	.action ([this] (const std::string& value) -> void { this->settings.render.fxaa = (value == "fxaa"); });
+
+    visualGroup.add_argument ("--image-filter")
+	.help ("Wallpaper Engine LUT image filter name (assets/materials/lut/*.tex, without extension)")
+	.default_value ("")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.render.imageFilter
+		= WallpaperEngine::Render::VisualEffects::normalizeImageFilterName (value);
+	});
+
+    visualGroup.add_argument ("--filter-strength")
+	.help ("Image filter strength from 0 to 1 (default 1)")
+	.default_value ("1")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.render.filterStrength
+		= WallpaperEngine::Render::VisualEffects::clampUnit (parseFloatOption ("--filter-strength", value));
+	});
+
+    visualGroup.add_argument ("--brightness")
+	.help ("Color correction brightness multiplier (1 = unchanged)")
+	.default_value ("1")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.render.brightness = std::max (0.0f, parseFloatOption ("--brightness", value));
+	});
+
+    visualGroup.add_argument ("--contrast")
+	.help ("Color correction contrast multiplier (1 = unchanged)")
+	.default_value ("1")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.render.contrast = std::max (0.0f, parseFloatOption ("--contrast", value));
+	});
+
+    visualGroup.add_argument ("--saturation")
+	.help ("Color correction saturation multiplier (1 = unchanged)")
+	.default_value ("1")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.render.saturation = std::max (0.0f, parseFloatOption ("--saturation", value));
+	});
+
+    visualGroup.add_argument ("--hue-shift")
+	.help ("Color correction hue shift in degrees (-180 to 180)")
+	.default_value ("0")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.render.hueShift = parseFloatOption ("--hue-shift", value);
+	});
+
     auto& performanceGroup = program.add_group ("Performance options");
 
     performanceGroup.add_argument ("-f", "--fps")
@@ -554,9 +650,7 @@ void ApplicationContext::loadSettingsFromArgv () {
 	    "for fullscreen/maximized/tiled windows"
 	)
 	.flag ()
-	.action ([this] (const std::string& value) -> void {
-	    this->settings.render.pauseOnAnyWindowTiledOnly = true;
-	});
+	.action ([this] (const std::string& value) -> void { this->settings.render.pauseOnAnyWindowTiledOnly = true; });
 
     performanceGroup.add_argument ("--fullscreen-pause-ignore-appid")
 	.help ("Wayland only: ignore fullscreen windows whose app_id contains this value (repeatable)")
@@ -601,16 +695,12 @@ void ApplicationContext::loadSettingsFromArgv () {
     audioGroup.add_argument ("--shuffle")
 	.help ("Shuffle audio tracks (can be combined with --loop)")
 	.flag ()
-	.action ([this] (const std::string& value) -> void {
-	    this->settings.audio.shuffle = true;
-	});
+	.action ([this] (const std::string& value) -> void { this->settings.audio.shuffle = true; });
 
     audioGroup.add_argument ("--loop")
 	.help ("Loop audio playlist (can be combined with --shuffle)")
 	.flag ()
-	.action ([this] (const std::string& value) -> void {
-	    this->settings.audio.loop = true;
-	});
+	.action ([this] (const std::string& value) -> void { this->settings.audio.loop = true; });
 
     auto& screenshotGroup = program.add_group ("Screenshot options");
 
@@ -792,14 +882,21 @@ void ApplicationContext::validateAssets () {
 	sLog.out (
 	    "Using wallpaper engine's assets at ", this->settings.general.assets, " based on --assets-dir parameter"
 	);
-	return;
+    } else {
+	try {
+	    this->settings.general.assets = Steam::FileSystem::appDirectory (APP_DIRECTORY, "assets");
+	} catch (std::runtime_error&) {
+	    // set current path as assets' folder
+	    this->settings.general.assets = std::filesystem::canonical ("/proc/self/exe").parent_path () / "assets";
+	}
     }
 
-    try {
-	this->settings.general.assets = Steam::FileSystem::appDirectory (APP_DIRECTORY, "assets");
-    } catch (std::runtime_error&) {
-	// set current path as assets' folder
-	this->settings.general.assets = std::filesystem::canonical ("/proc/self/exe").parent_path () / "assets";
+    if (!this->settings.render.imageFilter.empty ()) {
+	const auto filterPath
+	    = this->settings.general.assets / "materials" / "lut" / (this->settings.render.imageFilter + ".tex");
+	if (!std::filesystem::exists (filterPath)) {
+	    sLog.exception ("Unknown image filter ", this->settings.render.imageFilter, " (expected ", filterPath, ")");
+	}
     }
 }
 

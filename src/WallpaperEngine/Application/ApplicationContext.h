@@ -164,6 +164,24 @@ public:
 		/** Which wlr-layer-shell layer to use for desktop backgrounds */
 		WAYLAND_LAYER layer;
 	    } wayland;
+
+	    /** Horizontal image offset as a fraction of the output width (-1 to 1) */
+	    float positionX;
+	    /** Vertical image offset as a fraction of the output height (-1 to 1), positive moves down */
+	    float positionY;
+	    /** Playback speed multiplier for scenes and videos (1 = normal) */
+	    float playbackRate;
+	    /** Enable FXAA in the final composite pass */
+	    bool fxaa;
+	    /** Wallpaper Engine LUT filter name (from assets/materials/lut, without extension) */
+	    std::string imageFilter;
+	    /** Strength of the image filter (0 to 1) */
+	    float filterStrength;
+	    /** Color correction parameters, 1.0 = unchanged except hueShift which is in degrees */
+	    float brightness;
+	    float contrast;
+	    float saturation;
+	    float hueShift;
 	} render;
 
 	/**
@@ -249,6 +267,16 @@ public:
             .wayland = {
                 .layer = WAYLAND_LAYER_BOTTOM,
             },
+            .positionX = 0.0f,
+            .positionY = 0.0f,
+            .playbackRate = 1.0f,
+            .fxaa = false,
+            .imageFilter = "",
+            .filterStrength = 1.0f,
+            .brightness = 1.0f,
+            .contrast = 1.0f,
+            .saturation = 1.0f,
+            .hueShift = 0.0f,
         },
         .audio = {
             .enabled = true,

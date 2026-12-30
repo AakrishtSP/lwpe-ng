@@ -8,6 +8,7 @@
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/VideoFactories.h"
 #include "WallpaperEngine/Render/RenderContext.h"
+#include "WallpaperEngine/Render/VisualEffects.h"
 
 #include "WallpaperEngine/Data/Dumpers/StringPrinter.h"
 #include "WallpaperEngine/Data/Parsers/ProjectParser.h"
@@ -839,7 +840,8 @@ void WallpaperApplication::prepareOutputs () {
     // Reuse a single CVideo (and its libmpv/hwdec decoder) when several non-spanned screens
     // show the same video file with the same scaling and clamping, and no playlist drives
     // the screen (a playlist can replace its wallpaper at runtime)
-    using SharedVideoKey = std::tuple<std::string, WallpaperEngine::Render::WallpaperState::TextureUVsScaling, uint32_t>;
+    using SharedVideoKey
+	= std::tuple<std::string, WallpaperEngine::Render::WallpaperState::TextureUVsScaling, uint32_t>;
     std::map<SharedVideoKey, std::shared_ptr<WallpaperEngine::Render::CWallpaper>> sharedVideos;
 
     // set all the specific wallpapers required (skip span group synthetic keys)
@@ -965,6 +967,8 @@ void WallpaperApplication::render () {
     static struct tm* timeinfo;
 
     if (this->m_isPaused) {
+	// restart the playback clock baseline after the pause instead of jumping forward by the pause duration
+	this->m_lastRenderTime = -1.0;
 	usleep (this->m_context.state.general.pauseRequested ? PAUSE_REQUEST_WAIT_TIME : FULLSCREEN_CHECK_WAIT_TIME);
 
 	// the driver's events aren't dispatched while paused, so an output that was removed in the meantime
@@ -1008,8 +1012,17 @@ void WallpaperApplication::render () {
 
 	// keep track of the previous frame's time
 	g_TimeLast = g_Time;
-	// calculate the current time value
-	g_Time = m_videoDriver->getRenderTime ();
+	// calculate the current time value, optionally scaled by --playback-rate
+	const double renderTime = static_cast<double> (m_videoDriver->getRenderTime ());
+	const double playbackRate = static_cast<double> (this->m_context.settings.render.playbackRate);
+	if (playbackRate == 1.0) {
+	    this->m_lastRenderTime = -1.0;
+	    g_Time = static_cast<float> (renderTime);
+	} else {
+	    g_Time = static_cast<float> (WallpaperEngine::Render::VisualEffects::advancePlaybackClock (
+		this->m_playbackTime, this->m_lastRenderTime, renderTime, playbackRate
+	    ));
+	}
 	// update audio recorder
 	m_audioDriver->update ();
 	// update the media source

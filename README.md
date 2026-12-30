@@ -197,6 +197,16 @@ If you're one of those developers, feel free to open an issue to get your projec
 | `--bg <id/path>` | Assign a background to a specific screen (use after `--screen-root`/`--screen-span`) |
 | `--scaling <mode>` | Wallpaper scaling: `stretch`, `fit`, `fill`, or `default` |
 | `--clamp <mode>` | Set texture clamping: `clamp`, `border`, `repeat` |
+| `--position-x <fraction>` | Shift the rendered image horizontally (-1 to 1 of the output width) |
+| `--position-y <fraction>` | Shift the rendered image vertically (-1 to 1 of the output height, positive moves down) |
+| `--playback-rate <rate>` | Playback speed multiplier for scenes and videos (1 = normal; scenes and mpv videos honour it) |
+| `--antialias <off\|fxaa>` | Final-pass FXAA anti-aliasing (default: off) |
+| `--image-filter <name>` | Wallpaper Engine LUT image filter from `assets/materials/lut/*.tex` (name without `.tex`, e.g. `lutx32_amber`) |
+| `--filter-strength <0..1>` | Mix strength for `--image-filter` (default: 1) |
+| `--brightness <mult>` | Color correction brightness multiplier (default: 1) |
+| `--contrast <mult>` | Color correction contrast multiplier (default: 1) |
+| `--saturation <mult>` | Color correction saturation multiplier (default: 1) |
+| `--hue-shift <degrees>` | Color correction hue rotation in degrees (-180 to 180) |
 | `--assets-dir <path>` | Set custom path for assets |
 | `--screenshot <file>` | Save screenshot (PNG, JPEG, BMP) |
 | `--screenshot-delay <frames>` | Minimum frames to wait before capturing; video wallpapers also wait for their first decoded frame |

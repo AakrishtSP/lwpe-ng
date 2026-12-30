@@ -610,7 +610,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/PuppetUv.cpp
         src/WallpaperEngine/Testing/Cases/ParticleOverride.cpp
         src/WallpaperEngine/Testing/Cases/WaylandPause.cpp
-        src/WallpaperEngine/Testing/Cases/VectorBuilder.cpp)
+        src/WallpaperEngine/Testing/Cases/VectorBuilder.cpp
+        src/WallpaperEngine/Testing/Cases/VisualEffects.cpp)
 endif()
 
 add_library(
