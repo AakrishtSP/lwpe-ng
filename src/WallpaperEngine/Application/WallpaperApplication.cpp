@@ -664,7 +664,7 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
     const auto extension = filename.extension ();
     const std::string extStr = extension.string ();
 
-    // Offload pixel processing and saving to a background thread to avoid hitches
+    // Save synchronously: --screenshot is a one-shot capture and the process exits right after
     std::thread ([captures, width, height, vflip, extStr, filename] () {
 	auto* bitmap = new uint8_t[width * height * 3] { 0 };
 
@@ -706,7 +706,7 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
 	}
 
 	delete[] bitmap;
-    }).detach ();
+    }).join ();
 }
 
 void WallpaperApplication::setupOutput () {
@@ -1105,6 +1105,7 @@ void WallpaperApplication::render () {
 
     this->takeScreenshot (this->m_context.settings.screenshot.path);
     this->m_screenShotTaken = true;
+    this->m_context.state.general.keepRunning = false;
 }
 
 void WallpaperApplication::cleanup () {
