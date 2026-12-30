@@ -23,6 +23,7 @@ struct WaylandFullscreenToplevel;
 struct WaylandFullscreenDetectorCallbackData {
     WaylandFullScreenDetector* detector;
     uint32_t* fullscreenCount;
+    uint32_t* fullscreenWindowCount;
     std::set<WaylandFullscreenToplevel*>* toplevels;
 };
 
@@ -48,7 +49,11 @@ private:
     zwlr_foreign_toplevel_manager_v1* m_toplevelManager = nullptr;
     uint32_t m_toplevelManagerName = 0;
 
+    /** Toplevels relevant under the active pause mode (any window or fullscreen) */
     uint32_t m_fullscreenCount = 0;
+    /** Fullscreen toplevels regardless of the active pause mode, so a fullscreen window still
+     * pauses when a floating window is focused in tiled-only mode */
+    uint32_t m_fullscreenWindowCount = 0;
     std::set<WaylandFullscreenToplevel*> m_toplevels {};
     /** Outputs bound on the detector's own connection, used to tell which output a toplevel is on */
     std::map<wl_output*, WaylandFullscreenDetectorOutput> m_outputs {};
@@ -58,6 +63,8 @@ private:
     std::string m_hyprlandSocketPath {};
     mutable bool m_focusedWindowHidden = false;
     mutable bool m_focusedWindowFloatingIgnored = false;
+    /** Hyprland reports fullscreen windows through its IPC clients list; empty names mean unknown output */
+    mutable std::set<std::string> m_hyprlandFullscreenOutputs {};
 
     WaylandFullscreenDetectorCallbackData m_callbackData {};
 

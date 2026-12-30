@@ -39,4 +39,21 @@ inline bool shouldIgnoreFloatingFocusedWindow (
 ) {
     return pauseOnAnyWindow && pauseOnAnyWindowTiledOnly && floating && !fullscreen;
 }
+
+inline bool shouldPauseWayland (
+    const bool relevantWindow, const bool fullscreenWindow, const bool focusedWindowHidden,
+    const bool focusedWindowFloatingIgnored
+) {
+    return fullscreenWindow || (relevantWindow && !focusedWindowHidden && !focusedWindowFloatingIgnored);
+}
+
+inline bool toplevelPausesOutput (
+    const bool countedRelevant, const bool countedFullscreen, const bool pauseOnAnyWindow,
+    const bool focusedWindowHidden, const bool focusedWindowFloatingIgnored
+) {
+    if (countedFullscreen) {
+	return true;
+    }
+    return pauseOnAnyWindow && countedRelevant && !focusedWindowHidden && !focusedWindowFloatingIgnored;
+}
 }

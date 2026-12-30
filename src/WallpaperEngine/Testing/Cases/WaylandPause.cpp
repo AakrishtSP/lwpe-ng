@@ -48,6 +48,22 @@ TEST_CASE ("Wayland pause: tiled-only mode ignores floating windows on Hyprland"
     CHECK_FALSE (shouldIgnoreFloatingFocusedWindow (false, true, true, false));
 }
 
+TEST_CASE ("Wayland pause: a fullscreen window keeps the wallpaper paused while a floating window is focused") {
+    // Regression: focused floating window is ignored by tiled-only mode, but an existing
+    // fullscreen window must still pause the wallpaper.
+    CHECK (shouldPauseWayland (true, true, false, true));
+    CHECK (shouldPauseWayland (false, true, false, true));
+    CHECK_FALSE (shouldPauseWayland (true, false, false, true));
+    CHECK_FALSE (shouldPauseWayland (true, false, true, false));
+    CHECK (shouldPauseWayland (true, false, false, false));
+
+    // Per-output pause: the fullscreen window's output pauses, the floating-only output runs.
+    CHECK (toplevelPausesOutput (false, true, true, false, true));
+    CHECK_FALSE (toplevelPausesOutput (true, false, true, false, true));
+    CHECK (toplevelPausesOutput (true, false, true, false, false));
+    CHECK_FALSE (toplevelPausesOutput (true, false, false, false, false));
+}
+
 TEST_CASE ("Wayland pause: without Hyprland IPC only fullscreen/maximized windows pause in tiled-only mode") {
     const PausePolicy policy = anyWindowPolicy (true, false);
 
