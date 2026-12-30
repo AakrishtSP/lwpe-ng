@@ -165,6 +165,19 @@ private:
     glm::vec3 m_sceneCenter = {};
     glm::vec2 m_size = {};
 
+    // Last transform/geometry state uploaded to the GPU; skips glBufferData churn when
+    // SceneScript layers update with unchanged values
+    bool m_geometryCached = false;
+    glm::vec3 m_cachedOrigin = {};
+    glm::vec3 m_cachedScale = {};
+    glm::vec2 m_cachedSize = {};
+    float m_cachedSceneWidth = 0.0f;
+    float m_cachedSceneHeight = 0.0f;
+    GLuint m_cachedTextureID = GL_NONE;
+    glm::uvec2 m_cachedTextureSize = {};
+    bool m_geometryBuffersInitialized = false;
+    glm::vec2 m_lastGeometryBufferSize = {};
+
     bool m_initialized = false;
 
     struct {

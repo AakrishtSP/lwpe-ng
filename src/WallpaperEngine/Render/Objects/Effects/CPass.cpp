@@ -1,6 +1,7 @@
 #include "CPass.h"
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <sstream>
 #include <utility>
 
@@ -439,37 +440,83 @@ void CPass::setupRenderUniforms () {
     this->uploadPointLights ();
     // add uniforms
     for (const auto& value : this->m_uniforms | std::views::values) {
+	const void* data = nullptr;
+	size_t bytes = 0;
+
 	switch (value->type) {
 	    case Double:
-		glUniform1dv (value->id, value->count, static_cast<const double*> (value->value));
+		data = value->value;
+		bytes = static_cast<size_t> (value->count) * sizeof (double);
 		break;
 	    case Float:
-		glUniform1fv (value->id, value->count, static_cast<const float*> (value->value));
+		data = value->value;
+		bytes = static_cast<size_t> (value->count) * sizeof (float);
 		break;
 	    case Integer:
-		glUniform1iv (value->id, value->count, static_cast<const int*> (value->value));
+		data = value->value;
+		bytes = static_cast<size_t> (value->count) * sizeof (int);
+		break;
+	    case Vector4:
+		data = value->value;
+		bytes = sizeof (glm::vec4);
+		break;
+	    case Vector3:
+		data = value->value;
+		bytes = sizeof (glm::vec3);
+		break;
+	    case Vector2:
+		data = value->value;
+		bytes = sizeof (glm::vec2);
+		break;
+	    case Matrix4:
+		data = value->value;
+		bytes = sizeof (glm::mat4);
+		break;
+	    case Matrix3:
+		data = value->value;
+		bytes = sizeof (glm::mat3);
+		break;
+	}
+
+	if (data == nullptr || bytes == 0) {
+	    continue;
+	}
+
+	if (value->hasUploadedValue && value->uploadedValue.size () == bytes
+	    && std::memcmp (value->uploadedValue.data (), data, bytes) == 0) {
+	    continue;
+	}
+
+	switch (value->type) {
+	    case Double:
+		glUniform1dv (value->id, value->count, static_cast<const double*> (data));
+		break;
+	    case Float:
+		glUniform1fv (value->id, value->count, static_cast<const float*> (data));
+		break;
+	    case Integer:
+		glUniform1iv (value->id, value->count, static_cast<const int*> (data));
 		break;
 	    // TODO: THESE MIGHT NEED SPECIAL TREATMENT? IDK ONLY SUPPORT 1 FOR NOW
 	    case Vector4:
-		glUniform4fv (value->id, 1, glm::value_ptr (*static_cast<const glm::vec4*> (value->value)));
+		glUniform4fv (value->id, 1, static_cast<const GLfloat*> (data));
 		break;
 	    case Vector3:
-		glUniform3fv (value->id, 1, glm::value_ptr (*static_cast<const glm::vec3*> (value->value)));
+		glUniform3fv (value->id, 1, static_cast<const GLfloat*> (data));
 		break;
 	    case Vector2:
-		glUniform2fv (value->id, 1, glm::value_ptr (*static_cast<const glm::vec2*> (value->value)));
+		glUniform2fv (value->id, 1, static_cast<const GLfloat*> (data));
 		break;
 	    case Matrix4:
-		glUniformMatrix4fv (
-		    value->id, 1, GL_FALSE, glm::value_ptr (*static_cast<const glm::mat4*> (value->value))
-		);
+		glUniformMatrix4fv (value->id, 1, GL_FALSE, static_cast<const GLfloat*> (data));
 		break;
 	    case Matrix3:
-		glUniformMatrix3fv (
-		    value->id, 1, GL_FALSE, glm::value_ptr (*static_cast<const glm::mat3*> (value->value))
-		);
+		glUniformMatrix3fv (value->id, 1, GL_FALSE, static_cast<const GLfloat*> (data));
 		break;
 	}
+
+	value->uploadedValue.assign (static_cast<const uint8_t*> (data), static_cast<const uint8_t*> (data) + bytes);
+	value->hasUploadedValue = true;
     }
 }
 

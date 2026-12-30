@@ -55,6 +55,8 @@ namespace Output {
 	wp_viewport* wpViewport = nullptr;
 	/** Preferred scale in 120ths from wp_fractional_scale_v1, 0 until announced */
 	uint32_t preferredScale = 0;
+	/** Output refresh rate in millihertz from the last wl_output.mode event */
+	int refreshMilliHz = 0;
 	glm::dvec2 mousePos = { 0, 0 };
 	WallpaperEngine::Input::MouseClickStatus leftClick = WallpaperEngine::Input::MouseClickStatus::Released;
 	WallpaperEngine::Input::MouseClickStatus rightClick = WallpaperEngine::Input::MouseClickStatus::Released;

@@ -1492,6 +1492,12 @@ void CImage::render () {
 
     glColorMask (true, true, true, true);
 
+    // Zero-area layers (e.g. quiet SceneScript audio bars) have nothing to draw
+    const auto visibilityTransform = this->resolveTransform (this->getImage ());
+    if (visibilityTransform.scale.x == 0.0f || visibilityTransform.scale.y == 0.0f) {
+	return;
+    }
+
     // Always update screen transform (handles rotation + parallax dynamically)
     this->updateScreenSpacePosition ();
 
@@ -1672,18 +1678,30 @@ void CImage::uploadGeometryBuffers (const glm::vec2& size) {
 
     glBindBuffer (GL_ARRAY_BUFFER, this->m_sceneSpacePosition);
     glBufferData (GL_ARRAY_BUFFER, sizeof (sceneSpacePosition), sceneSpacePosition, GL_DYNAMIC_DRAW);
-    glBindBuffer (GL_ARRAY_BUFFER, this->m_copySpacePosition);
-    glBufferData (GL_ARRAY_BUFFER, sizeof (copySpacePosition), copySpacePosition, GL_DYNAMIC_DRAW);
-    glBindBuffer (GL_ARRAY_BUFFER, this->m_texcoordCopy);
-    glBufferData (GL_ARRAY_BUFFER, sizeof (texcoordCopy), texcoordCopy, GL_DYNAMIC_DRAW);
+
+    // For normal (non-passthrough) layers the copy-space quad and texcoords only depend on the
+    // layer size, not on its transform; only update those buffers when the size changes.
+    const bool updateCopyBuffers = this->getImage ().model->passthrough || !this->m_geometryBuffersInitialized
+	|| size != this->m_lastGeometryBufferSize;
+
+    if (updateCopyBuffers) {
+	glBindBuffer (GL_ARRAY_BUFFER, this->m_copySpacePosition);
+	glBufferData (GL_ARRAY_BUFFER, sizeof (copySpacePosition), copySpacePosition, GL_DYNAMIC_DRAW);
+	glBindBuffer (GL_ARRAY_BUFFER, this->m_texcoordCopy);
+	glBufferData (GL_ARRAY_BUFFER, sizeof (texcoordCopy), texcoordCopy, GL_DYNAMIC_DRAW);
+	this->m_geometryBuffersInitialized = true;
+	this->m_lastGeometryBufferSize = size;
+    }
 
     this->m_sceneCenter
 	= glm::vec3 ((this->m_pos.x + this->m_pos.z) / 2.0f, (this->m_pos.y + this->m_pos.w) / 2.0f, 0.0f);
-    this->m_modelViewProjectionCopy = this->getImage ().model->passthrough
-	? this->m_modelViewProjectionScreen
-	: glm::ortho<float> (0.0, size.x, 0.0, size.y);
-    this->m_modelViewProjectionCopyInverse = glm::inverse (this->m_modelViewProjectionCopy);
-    this->m_modelMatrix = glm::ortho<float> (0.0, size.x, 0.0, size.y);
+    if (updateCopyBuffers) {
+	this->m_modelViewProjectionCopy = this->getImage ().model->passthrough
+	    ? this->m_modelViewProjectionScreen
+	    : glm::ortho<float> (0.0, size.x, 0.0, size.y);
+	this->m_modelViewProjectionCopyInverse = glm::inverse (this->m_modelViewProjectionCopy);
+	this->m_modelMatrix = glm::ortho<float> (0.0, size.x, 0.0, size.y);
+    }
 }
 
 CImage::ResolvedTransform CImage::updateGeometryBuffers () {
@@ -1701,7 +1719,29 @@ CImage::ResolvedTransform CImage::updateGeometryBuffers () {
     }
 
     this->updateScenePosition (origin, size, scale, sceneWidth, sceneHeight);
-    this->uploadGeometryBuffers (size);
+
+    const auto texture = this->getTexture ();
+    const GLuint textureID = texture != nullptr ? texture->getTextureID (0) : GL_NONE;
+    const glm::uvec2 textureSize = texture != nullptr
+	? glm::uvec2 (texture->getTextureWidth (0), texture->getTextureHeight (0))
+	: glm::uvec2 { 0, 0 };
+    const bool geometryUnchanged
+	= this->m_geometryCached && !this->m_hasPuppetMesh && origin == this->m_cachedOrigin
+	&& scale == this->m_cachedScale && size == this->m_cachedSize && sceneWidth == this->m_cachedSceneWidth
+	&& sceneHeight == this->m_cachedSceneHeight && textureID == this->m_cachedTextureID
+	&& textureSize == this->m_cachedTextureSize;
+
+    if (!geometryUnchanged) {
+	this->uploadGeometryBuffers (size);
+	this->m_geometryCached = true;
+	this->m_cachedOrigin = origin;
+	this->m_cachedScale = scale;
+	this->m_cachedSize = size;
+	this->m_cachedSceneWidth = sceneWidth;
+	this->m_cachedSceneHeight = sceneHeight;
+	this->m_cachedTextureID = textureID;
+	this->m_cachedTextureSize = textureSize;
+    }
     if (this->m_hasPuppetMesh) {
 	this->updatePuppetScenePositionBuffer ();
     }

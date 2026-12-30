@@ -3,6 +3,7 @@
 #include <functional>
 #include <glm/gtc/type_ptr.hpp>
 #include <utility>
+#include <vector>
 
 #include "../../TextureProvider.h"
 #include "WallpaperEngine/Data/Model/Material.h"
@@ -98,6 +99,10 @@ private:
 	UniformType type;
 	const void* value;
 	int count;
+	// Last value uploaded to the GL program, so unchanged uniforms (most material
+	// constants on each SceneScript layer) don't issue redundant glUniform calls every frame.
+	mutable std::vector<uint8_t> uploadedValue;
+	mutable bool hasUploadedValue = false;
     };
 
     class ReferenceUniformEntry {

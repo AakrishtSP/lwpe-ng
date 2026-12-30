@@ -1,5 +1,6 @@
 #include "WaylandOpenGLDriver.h"
 #include "Output/WaylandOutputSelection.h"
+#include "Output/WaylandOutputViewport.h"
 #include "VideoFactories.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Logging/Log.h"
@@ -594,12 +595,24 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
 	}
     }
 
-    // TODO: FRAMETIME CONTROL SHOULD GO BACK TO THE CWALLPAPAERAPPLICATION ONCE ACTUAL PARTICLES ARE IMPLEMENTED
-    // TODO: AS THOSE, MORE THAN LIKELY, WILL REQUIRE OF A DIFFERENT PROCESSING RATE
+    // Frame callbacks already pace the loop to the output's refresh rate. Sleeping after a frame
+    // to honour a maximumFPS close to that refresh makes commits miss the next vblank (e.g. 144
+    // on a 165 Hz output dropped to ~110 fps with unsettled pacing), so only sleep when the cap
+    // is low enough to save meaningful work.
+    const float configuredFps = static_cast<float> (std::max (1, this->m_context.settings.render.maximumFPS));
+    bool callbackPaced = false;
+    for (const auto& viewport : this->getOutput ().getViewports () | std::views::values) {
+	const auto* waylandViewport = static_cast<Output::WaylandOutputViewport*> (viewport);
 
-    static float startTime, endTime, minimumTime = 1.0f / this->m_context.settings.render.maximumFPS;
+	if (waylandViewport->refreshMilliHz > 0
+	    && configuredFps * 1000.0f >= static_cast<float> (waylandViewport->refreshMilliHz) * 0.70f) {
+	    callbackPaced = true;
+	    break;
+	}
+    }
+    const float minimumTime = 1.0f / configuredFps;
+    const float startTime = this->getRenderTime ();
     // get the start time of the frame
-    startTime = this->getRenderTime ();
 
     if (this->dispatchWaylandEvents () == -1) {
 	// the display is unusable after an error, so don't set up outputs on it
@@ -612,10 +625,10 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
 
     m_frameCounter++;
 
-    endTime = this->getRenderTime ();
+    const float endTime = this->getRenderTime ();
 
     // ensure the frame time is correct to not overrun FPS
-    if ((endTime - startTime) < minimumTime) {
+    if (!callbackPaced && (endTime - startTime) < minimumTime) {
 	usleep ((minimumTime - (endTime - startTime)) * CLOCKS_PER_SEC);
     }
 }

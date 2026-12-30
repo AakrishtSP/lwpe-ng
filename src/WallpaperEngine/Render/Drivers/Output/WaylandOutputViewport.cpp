@@ -67,6 +67,8 @@ static void geometry (
 static void mode (void* data, wl_output* output, uint32_t flags, int32_t width, int32_t height, int32_t refresh) {
     const auto viewport = static_cast<WaylandOutputViewport*> (data);
 
+    viewport->refreshMilliHz = refresh > 0 ? refresh : 0;
+
     // once the layer surface exists, its configure event is what decides the surface size.
     // the mode is in physical pixels, which differs from the surface size with fractional
     // scaling (e.g. 3440x1440 mode vs 3822x1600 surface at 0.9 scale). compositors re-send
