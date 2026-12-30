@@ -190,7 +190,7 @@ If you're one of those developers, feel free to open an issue to get your projec
 | `--noautomute` | Don't mute when other apps play audio |
 | `--no-audio-processing` | Disable audio reactive features |
 | `--fps <val>` | Limit frame rate |
-| `--hwdec <mode>` | Set libmpv hardware decoding: `auto`, `nvdec-copy`, or `no` (default: `auto`) |
+| `--hwdec <mode>` | Set libmpv hardware decoding: `auto`, `nvdec-copy`, `vaapi`, `vaapi-copy`, or `no` (default: `auto`; on AMD iGPUs `auto` uses zero-copy `vaapi`) |
 | `--window <XxYxWxH>` | Run in windowed mode with custom size/position |
 | `--screen-root <screen>` | Set as background for specific screen |
 | `--screen-span <screen-1>,<screen-2>,...` | Stretch a single wallpaper across multiple screens |
@@ -374,6 +374,23 @@ linux-wallpaperengine --set-property bloom=1 2370927443
 ![example2](docs/images/example2.gif)
 
 Want to see more examples of backgrounds that work? Head over to the [project's website](https://wpengine.alma.mu/#showcase)
+
+## 📊 Benchmarks
+
+On an AMD Radeon 780M iGPU at 2560×1600 @ 165 Hz (Hyprland, SDR), the heavy
+4K audio-reactive Workshop scene
+[Elaina (3470764447)](https://steamcommunity.com/sharedfiles/filedetails/?id=3470764447)
+runs at:
+
+| Build | Avg FPS | 1% low FPS | Engine GPU | Engine CPU |
+|---|---:|---:|---:|---:|
+| Upstream `a0ddce5` | 23.3 | 15.7 | 21.2 ms | 437.0% |
+| Previous fork `78d2a69` (r830) | 51.2 | 30.5 | 6.9 ms | 784.6% |
+| **Current `077d011` (r831)** | **164.6** | **114.6** | **4.2 ms** | **21.2%** |
+
+iGPU-only runs with `CUDA_VISIBLE_DEVICES=` so older builds cannot fall back
+to the NVIDIA dGPU. See [benchmarks/README.md](benchmarks/README.md) for the
+wallpaper details, methodology, default (out-of-the-box) results and raw CSVs.
 
 ## 🪲 Common issues
 ### Black screen when setting as screen's background
