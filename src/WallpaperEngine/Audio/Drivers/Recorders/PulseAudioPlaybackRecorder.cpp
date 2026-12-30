@@ -11,8 +11,6 @@ namespace {
     constexpr std::chrono::milliseconds CONNECT_TIMEOUT { 2000 };
     // how long to wait before trying to reach the server again
     constexpr std::chrono::seconds RECONNECT_INTERVAL { 5 };
-    // upper bound of server events handled at the start of each frame
-    constexpr int MAX_EVENTS_PER_FRAME = 128;
     // smoothing time constant (matches the ~0.3/frame movement the old code had at 60 fps)
     constexpr float SMOOTHING_TAU_SECONDS = 0.045f;
     // 10 ms capture fragments and 750 ms worth of server-side buffer
@@ -305,11 +303,12 @@ void PulseAudioPlaybackRecorder::pushFrame (const float left, const float right)
 void PulseAudioPlaybackRecorder::update () {
     const auto now = std::chrono::steady_clock::now ();
 
-    // Drain every pending server event. A single iterate consumes roughly one packet per
-    // rendered frame; with 10 ms fragments more arrive than that, and a backlog would grow
-    // the reactivity latency until the server-side buffer saturates.
-    for (int event = 0; event < MAX_EVENTS_PER_FRAME; ++event) {
-	if (pa_mainloop_iterate (this->m_mainloop, 0, nullptr) <= 0) {
+    // Drain pending server events. libpulse reports success (0) even when it dispatched an event,
+    // so a fixed number of non-blocking iterations is used instead of stopping on <= 0. At 10 ms
+    // fragments a 30 fps frame produces ~4 packets, and more than 32 iterations at some low frame
+    // rates would only burn syscalls.
+    for (int event = 0; event < 32; ++event) {
+	if (pa_mainloop_iterate (this->m_mainloop, 0, nullptr) < 0) {
 	    break;
 	}
     }
