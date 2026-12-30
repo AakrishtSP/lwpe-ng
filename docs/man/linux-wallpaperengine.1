@@ -1,0 +1,397 @@
+.TH LINUX-WALLPAPERENGINE 1 "2026-12-30" "lwpe-ng" "User Commands"
+.SH NAME
+linux-wallpaperengine, lwpe, lwpe-ng \- render Wallpaper Engine scenes as desktop wallpapers
+.SH SYNOPSIS
+.B lwpe
+[\fIOPTIONS\fR] [\fIBACKGROUND\fR]
+.br
+.B lwpe
+.B \-\-config
+\fIPATH\fR [\fIOPTIONS\fR]
+.br
+.B lwpe
+.B \-\-completions
+\fIbash\fR|\fIzsh\fR|\fIfish\fR
+.br
+.B lwpe ctl
+[\fIOPTIONS\fR] \fICOMMAND\fR [\fIARGS\fR]
+.SH DESCRIPTION
+.B lwpe-ng
+is a Wayland-first fork of linux-wallpaperengine that renders Wallpaper Engine
+Workshop scenes (scenes, videos, and web wallpapers) as desktop backgrounds or
+in a window.
+.PP
+The engine can be configured with command-line flags, a declarative config
+file, and live runtime updates over a Unix socket.  The companion
+.BR lwpectl (1)
+client (available as
+.B lwpectl
+or
+.BR "lwpe ctl" )
+changes runtime settings without restarting the engine.
+.PP
+.B linux-wallpaperengine
+is the legacy command name and
+.B lwpe
+/
+.B lwpe-ng
+are aliases.  The plugin/automation preferred command is
+.B lwpe
+.
+.SH OPTIONS
+.SS Background and output
+.TP
+.BI \-w,\ \-\-window\ X x Y x W x H
+Run in an explicit window with the given geometry.
+.TP
+.BI \-r,\ \-\-screen\-root\ SCREEN
+Render the following background/settings on
+.IR SCREEN .
+May be repeated.  With no
+.BR \-\-screen\-root
+or
+.BR \-\-screen\-span ,
+the engine runs in window mode.
+.TP
+.BI \-\-screen\-span\ SCREEN1,SCREEN2,...
+Stretch one wallpaper across multiple outputs using
+.BR xdg-output .
+.TP
+.BI \-b,\ \-\-bg\ ID|PATH
+Background Workshop ID or directory path for the preceding
+.BR \-\-screen\-root
+or
+.BR \-\-screen\-span .
+.TP
+.BI \-\-playlist\ NAME
+Use a playlist from Wallpaper Engine's
+.IR config.json .
+.TP
+.BI \-\-scaling\ MODE
+Scaling mode:
+.BR stretch ,
+.BR fit ,
+.B fill
+(default), or
+.BR default .
+.TP
+.BI \-\-clamp\ MODE
+Texture clamping mode:
+.BR clamp ,
+.BR border ,
+or
+.BR repeat .
+.TP
+.BI \-\-layer\ LAYER
+Wayland wlr-layer-shell layer:
+.BR background ,
+.BR bottom ,
+.BR top ,
+or
+.BR overlay
+(default: \fBbottom\fR).  Use
+.B background
+for niri's \fIplace-within-backdrop\fR rule.
+.SS Visual effects
+.TP
+.BI \-\-position\-x\ FRACTION
+Horizontal image offset as a fraction of output width (\-1 to 1).
+.TP
+.BI \-\-position\-y\ FRACTION
+Vertical image offset as a fraction of output height (\-1 to 1; positive moves down).
+.TP
+.B \-\-flip\-x
+Mirror the rendered image horizontally.
+.TP
+.B \-\-flip\-y
+Mirror the rendered image vertically.
+.TP
+.BI \-\-playback\-rate\ RATE
+Playback speed multiplier for scenes and mpv videos (1 = normal).
+.TP
+.BI \-\-antialias\ off|fxaa
+Final-pass anti-aliasing (default: \fBoff\fR).
+.TP
+.BI \-\-image\-filter\ NAME
+Wallpaper Engine LUT image filter name from
+.IR assets/materials/lut/ .
+The name has no \fI.tex\fR extension (for example
+.BR lutx32_amber ).
+.TP
+.BI \-\-filter\-strength\ 0..1
+Mix strength for
+.BR \-\-image\-filter
+(default: 1).
+.TP
+.BI \-\-brightness\ MULT
+Brightness multiplier (default: 1).
+.TP
+.BI \-\-contrast\ MULT
+Contrast multiplier (default: 1).
+.TP
+.BI \-\-saturation\ MULT
+Saturation multiplier (default: 1).
+.TP
+.BI \-\-hue\-shift\ DEGREES
+Hue rotation in degrees (\-180 to 180).
+.SS Performance
+.TP
+.BR \-f ", " \-\-fps\ N
+Limit rendering to N frames per second (default: 30).
+.TP
+.BI \-\-hwdec\ MODE
+libmpv hardware decoding:
+.BR auto ,
+.BR nvdec\-copy ,
+.BR vaapi ,
+.BR vaapi\-copy ,
+or
+.BR no .
+On AMD GPUs/iGPUs
+.B auto
+selects zero-copy VAAPI.
+.TP
+.B \-\-no\-fullscreen\-pause
+Disable pausing while fullscreen applications are active.
+.TP
+.B \-\-fullscreen\-pause\-only\-active
+Wayland: pause only for an activated fullscreen window.
+.TP
+.B \-\-fullscreen\-pause\-per\-monitor
+Wayland: pause only outputs with a fullscreen window.
+.TP
+.B \-\-fullscreen\-pause\-any\-window
+Wayland: pause while any non-minimized window is focused.
+.TP
+.B \-\-fullscreen\-pause\-tiled\-only
+With \fB\-\-fullscreen\-pause\-any\-window\fR, ignore floating windows.
+.TP
+.BI \-\-fullscreen\-pause\-ignore\-appid\ VALUE
+Ignore fullscreen windows whose app_id contains VALUE.  May be repeated.
+.SS Sound
+.TP
+.BR \-v ", " \-\-volume\ 0..128
+Audio volume (default: 64).
+.TP
+.BR \-s ", " \-\-silent
+Mute wallpaper audio and video audio.
+.TP
+.B \-\-noautomute
+Disable muting when another application is playing audio.
+.TP
+.B \-\-no\-audio\-processing
+Disable audio-reactive scene features.
+.TP
+.BI \-\-playback\-mode\ MODE
+Audio playlist mode:
+.BR sequential ,
+.BR loop ,
+.BR shuffle ,
+or
+.BR random .
+.TP
+.B \-\-shuffle
+Shuffle audio tracks.
+.TP
+.B \-\-loop
+Loop the audio playlist.
+.SS Screenshots and content
+.TP
+.BI \-\-screenshot\ FILE
+Capture a screenshot to FILE (PNG, JPEG, or BMP) and exit.
+.TP
+.BI \-\-screenshot\-delay\ FRAMES
+Minimum frames to wait before capturing (default: 5).
+.TP
+.BI \-\-assets\-dir\ PATH
+Override the Wallpaper Engine assets directory.
+.TP
+.B \-\-disable\-particles
+Disable scene particles.
+.TP
+.B \-\-disable\-mouse
+Disable mouse interaction.
+.TP
+.B \-\-disable\-parallax
+Disable parallax effect.
+.TP
+.BI \-\-set\-property\ NAME=VALUE
+Override a scene property.  May be repeated.
+.TP
+.BR \-l ", " \-\-list\-properties
+List available scene properties.
+.TP
+.BR \-z ", " \-\-dump\-structure
+Dump the scene structure.
+.TP
+.BI \-\-render\-debug\ MODE
+Enable render debugging modes (repeatable).
+.SS Config, control, and completions
+.TP
+.BI \-\-config\ PATH
+Use the declarative runtime config at PATH instead of
+.IR $XDG_CONFIG_HOME/lwpe-ng/lwpe.conf .
+.TP
+.B \-\-no\-config
+Do not load a runtime config file.
+.TP
+.BI \-\-control\-socket\ PATH
+Unix socket for runtime control (default:
+.IR $XDG_RUNTIME_DIR/lwpe-ng/<pid>.sock ).
+.TP
+.BI \-\-completions\ bash|zsh|fish
+Print a shell completion script and exit.
+.TP
+.BR \-h ", " \-\-help
+Show help and exit.
+.SH CONFIGURATION FILE
+The default config path is
+.I $XDG_CONFIG_HOME/lwpe-ng/lwpe.conf
+(or
+.IR ~/.config/lwpe-ng/lwpe.conf ).
+It contains declarative
+.B key = value
+entries; blank lines and lines beginning with
+.B #
+are ignored.  CLI flags override config values at startup.
+.PP
+Example:
+.PP
+.EX
+# ~/.config/lwpe-ng/lwpe.conf
+background = 3659877246
+scaling = fill
+fps = 60
+position_x = 0.0
+flip_x = false
+antialias = off
+image_filter = lutx32_amber
+filter_strength = 0.8
+brightness = 1.0
+contrast = 1.0
+saturation = 1.0
+hue_shift = 0
+playback_rate = 1.0
+# monitor = eDP-1, 3659877246, fill, clamp
+.EE
+.PP
+.B monitor = SCREEN, BACKGROUND[, SCALING[, CLAMP]]
+may be repeated to declare backgrounds per output at startup.  If
+.B \-\-screen\-root
+or
+.B \-\-screen\-span
+is passed on the command line, CLI screen declarations replace config
+.B monitor
+lines.
+.PP
+Runtime settings that can be changed live:
+.BR position_x ,
+.BR position_y ,
+.BR flip_x ,
+.BR flip_y ,
+.BR playback_rate ,
+.BR antialias ,
+.BR image_filter ,
+.BR filter_strength ,
+.BR brightness ,
+.BR contrast ,
+.BR saturation ,
+.BR hue_shift ,
+.BR fps ,
+.BR volume ,
+.BR disable_mouse ,
+.BR disable_parallax .
+.PP
+Startup-only settings accepted in the config file:
+.BR background ,
+.BR monitor ,
+.BR scaling ,
+.BR clamp ,
+.BR silent ,
+.BR hwdec ,
+.BR disable_particles ,
+.BR no_automute ,
+.BR no_audio_processing ,
+.BR no_fullscreen_pause ,
+.BR fullscreen_pause_only_active ,
+.BR pause_on_any_window ,
+.BR pause_on_tiled_only ,
+.BR fullscreen_pause_ignore_appid .
+Changing these at runtime requires restarting the engine.
+.PP
+The engine watches the config file and applies changed runtime values
+automatically.  See
+.BR lwpectl (1)
+for
+.BR reload
+and
+.B save .
+.SH RUNTIME CONTROL
+Each engine instance creates a Unix socket for
+.BR lwpectl (1)
+at
+.I $XDG_RUNTIME_DIR/lwpe-ng/<pid>.sock
+unless
+.B \-\-control\-socket
+overrides the path.  Runtime settings changed through the socket take
+effect on the next frame without restarting the engine.
+.SH COMPLETIONS
+.TP
+.B lwpe \-\-completions bash
+Print bash completions for
+.BR linux-wallpaperengine ,
+.BR lwpe ,
+and
+.BR lwpe-ng .
+.TP
+.B lwpe \-\-completions zsh
+Print zsh completions.
+.TP
+.B lwpe \-\-completions fish
+Print fish completions.
+.PP
+.B lwpectl \-\-completions \fISHELL\fR
+prints completions for the control client.
+.SH ENVIRONMENT
+.TP
+.B XDG_CONFIG_HOME
+Used to locate the default config file.
+.TP
+.B XDG_RUNTIME_DIR
+Used to locate the default runtime control socket directory.
+.TP
+.B LWPE_SOCKET
+Socket path used by
+.B lwpectl
+when neither
+.B \-\-socket
+nor
+.B \-\-pid
+is given.
+.TP
+.B XDG_SESSION_TYPE
+Selects the wayland/X11 output driver.
+.SH FILES
+.TP
+.I ~/.config/lwpe-ng/lwpe.conf
+Default declarative runtime config.
+.TP
+.I /run/user/<uid>/lwpe-ng/<pid>.sock
+Default per-instance runtime control socket.
+.SH EXAMPLES
+.PP
+.EX
+lwpe --screen-root eDP-1 --bg 3659877246 --scaling fill
+lwpe --config ~/.config/lwpe-ng/lwpe.conf --screen-root eDP-1
+lwpectl set flip_x true brightness 1.1
+lwpectl --pid 1234 get brightness
+lwpectl save
+.EE
+.SH SEE ALSO
+.BR lwpectl (1),
+.BR linux-wallpaperengine (1)
+.PP
+Wallpaper Engine Workshop scenes can be found on Steam Workshop
+(app ID 431960).
+.SH AUTHOR
+lwpe-ng is maintained by AakrishtSP.

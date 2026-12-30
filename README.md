@@ -86,7 +86,7 @@ You can install this directly from the AUR using your favorite AUR helper:
 yay -S lwpe-ng-git
 ```
 
-> This builds the latest `main` of this fork. It provides the same `linux-wallpaperengine` command, so tools such as the DankMaterialShell plugin keep working, and it replaces `linux-wallpaperengine-git` (upstream's package) if you have it installed. It also installs the shorter aliases `lwpe` and `lwpe-ng`. The packaging file is in [`packaging/archlinux/PKGBUILD`](packaging/archlinux/PKGBUILD).
+> This builds the latest `main` of this fork. It provides the same `linux-wallpaperengine` command, so tools such as the DankMaterialShell plugin keep working, and it replaces `linux-wallpaperengine-git` (upstream's package) if you have it installed. It also installs the shorter aliases `lwpe` and `lwpe-ng`, the `lwpectl` control client, shell completions, and man pages (`man lwpe`, `man lwpectl`). The packaging file is in [`packaging/archlinux/PKGBUILD`](packaging/archlinux/PKGBUILD).
 
 **Note:** You’ll still need assets from the official Wallpaper Engine (via Steam). See below for details.
 

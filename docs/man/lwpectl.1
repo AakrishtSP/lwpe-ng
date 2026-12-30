@@ -1,0 +1,212 @@
+.TH LWPECTL 1 "2026-12-30" "lwpe-ng" "User Commands"
+.SH NAME
+lwpectl \- control a running lwpe-ng engine at runtime
+.SH SYNOPSIS
+.B lwpectl
+[\fIOPTIONS\fR] \fICOMMAND\fR [\fIARGS\fR]
+.br
+.B lwpectl
+.B \-\-completions
+\fIbash\fR|\fIzsh\fR|\fIfish\fR
+.br
+.B lwpe ctl
+[\fIOPTIONS\fR] \fICOMMAND\fR [\fIARGS\fR]
+.SH DESCRIPTION
+.B lwpectl
+connects to the Unix control socket of a running
+.BR lwpe-ng (1)
+process and changes runtime settings without restarting the wallpaper
+engine.  It is the Hyprland/hyprctl-style companion to
+.BR lwpe .
+.PP
+.B lwpe ctl
+with the same arguments is equivalent.  The socket path defaults to
+.I $XDG_RUNTIME_DIR/lwpe-ng/<pid>.sock
+for the selected engine process.
+.PP
+Runtime changes apply live; use
+.B save
+to persist the current runtime settings to the engine's declarative
+config file.  Startup-only settings such as monitor layouts, scaling,
+decoder choice, and pause modes require restarting the engine.
+.SH OPTIONS
+.TP
+.BR \-h ", " \-\-help
+Show help and exit.  Per-command help is available as
+.BR "lwpectl COMMAND \-\-help" .
+.TP
+.BI \-\-completions\ bash|zsh|fish
+Print shell completions for lwpectl and exit.  May be written as
+\fB\-\-completions=\fISHELL\fR.
+.TP
+.BR \-s ", " \-\-socket\ PATH
+Connect to a specific control socket.  May be written as
+\fB\-\-socket=\fIPATH\fR.
+.TP
+.BI \-\-pid\ PID
+Connect to the engine process with the given PID.  May be written as
+\fB\-\-pid=\fIPID\fR.
+.PP
+If neither
+.B \-\-socket
+nor
+.B \-\-pid
+nor
+.B LWPE_SOCKET
+is given, the client looks for a single live socket under
+.IR $XDG_RUNTIME_DIR/lwpe-ng/ .
+If multiple instances are running it reports their PIDs and exits with
+an error.
+.SH COMMANDS
+.TP
+.BI set\ KEY\ VALUE\ [ KEY\ VALUE\ ...]
+Change one or more live runtime settings.  Successive
+.I KEY VALUE
+pairs are sent in order; invalid keys/values produce an error and a
+non-zero exit status.
+.TP
+.BI get\ [ KEY ]
+Print the current value of one setting or, with no key, all live
+runtime settings as
+.IR key " = " value
+lines.  Startup-only scalar settings (for example
+.BR scaling ,
+.BR silent ,
+.BR hwdec )
+can also be queried by name.  A key that has no scalar representation
+(such as \fBmonitor\fR) is rejected.
+.TP
+.B reload
+Re-read runtime settings from the engine's config file.  Startup-only
+config keys are left for the next engine restart.  Fails if the engine
+was started with
+.BR \-\-no\-config
+or the config file is missing.
+.TP
+.B save
+Write the current live runtime settings back to the engine's config
+file, preserving comments and other lines such as
+.B monitor
+and
+.BR background .
+The file is written atomically via a temporary file and rename.
+.SH RUNTIME SETTINGS
+.TP
+.B position_x, position_y
+Image offset fraction from \-1 to 1.  Positive Y moves the image down.
+.TP
+.B flip_x, flip_y
+Boolean mirror toggles: \fBtrue\fR or \fBfalse\fR.
+.TP
+.B playback_rate
+Playback speed multiplier from 0.05 to 10 (default 1).
+.TP
+.B antialias
+.B off
+or
+.BR fxaa .
+.TP
+.B image_filter
+Wallpaper Engine LUT filter name without the \fI.tex\fR extension, or
+empty for none.  Use
+.BR "get image_filter"
+to see the current name.
+.TP
+.B filter_strength
+Image filter mix from 0 to 1.
+.TP
+.B brightness, contrast, saturation
+Color correction multipliers; 1 is unchanged.
+.TP
+.B hue_shift
+Hue rotation in degrees.
+.TP
+.B fps
+Maximum render frame rate (integer, at least 1).
+.TP
+.B volume
+Audio volume from 0 to 128.
+.TP
+.B disable_mouse, disable_parallax
+Boolean interaction toggles: \fBtrue\fR or \fBfalse\fR.
+.TP
+.B Startup-only keys
+.BR background ,
+.BR monitor ,
+.BR scaling ,
+.BR clamp ,
+.BR silent ,
+.BR hwdec ,
+.BR disable_particles ,
+.BR no_automute ,
+.BR no_audio_processing ,
+.BR no_fullscreen_pause ,
+.BR fullscreen_pause_only_active ,
+.BR pause_on_any_window ,
+.BR pause_on_tiled_only ,
+and
+.B fullscreen_pause_ignore_appid
+are accepted in the config file but rejected by
+.B set
+with a "requires a restart" error.
+.SH CONFIGURATION
+.TP
+.I $XDG_CONFIG_HOME/lwpe-ng/lwpe.conf
+Default engine config file (fallback:
+.IR ~/.config/lwpe-ng/lwpe.conf ).
+.PP
+Format is line-based
+.B key = value
+with
+.B #
+comments.  The engine also watches the file and reloads live settings
+when it changes.  See
+.BR linux-wallpaperengine (1)
+for the full key list and
+.B monitor
+syntax.
+.SH EXAMPLES
+.PP
+.EX
+# change two live settings
+lwpectl set flip_x true brightness 1.1
+
+# query one setting or all of them
+lwpectl get brightness
+lwpectl get
+
+# target a specific engine process (multiple monitors/instances)
+lwpectl --pid 1234 set position_x 0.1
+
+# reload edits from the config file, or persist the current state
+lwpectl reload
+lwpectl save
+
+# shell completions
+lwpectl --completions bash
+lwpectl --completions zsh
+lwpectl --completions fish
+.EE
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+Invalid arguments, no running engine found, connection failure, or
+engine error response.
+.SH FILES
+.TP
+.I /run/user/<uid>/lwpe-ng/<pid>.sock
+Default per-instance control socket.
+.TP
+.I ~/.config/lwpe-ng/lwpe.conf
+Default config file used by
+.B reload
+and
+.BR save .
+.SH SEE ALSO
+.BR linux-wallpaperengine (1),
+.BR lwpe (1)
+.SH AUTHOR
+lwpe-ng is maintained by AakrishtSP.

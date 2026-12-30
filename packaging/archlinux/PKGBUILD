@@ -70,4 +70,11 @@ EOF
     "${build_env[@]}" "$build_bin" ctl --completions bash > "${pkgdir}/usr/share/bash-completion/completions/lwpectl"
     "${build_env[@]}" "$build_bin" ctl --completions zsh > "${pkgdir}/usr/share/zsh/site-functions/_lwpectl"
     "${build_env[@]}" "$build_bin" ctl --completions fish > "${pkgdir}/usr/share/fish/vendor_completions.d/lwpectl.fish"
+
+    # Man pages
+    install -d -m755 "${pkgdir}/usr/share/man/man1"
+    install -m644 "${srcdir}/${pkgname}/docs/man/linux-wallpaperengine.1" "${pkgdir}/usr/share/man/man1/linux-wallpaperengine.1"
+    ln -s linux-wallpaperengine.1 "${pkgdir}/usr/share/man/man1/lwpe.1"
+    ln -s linux-wallpaperengine.1 "${pkgdir}/usr/share/man/man1/lwpe-ng.1"
+    install -m644 "${srcdir}/${pkgname}/docs/man/lwpectl.1" "${pkgdir}/usr/share/man/man1/lwpectl.1"
 }
