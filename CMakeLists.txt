@@ -440,6 +440,7 @@ set(COMMON_SOURCES
 
     src/WallpaperEngine/Render/CWallpaper.h
     src/WallpaperEngine/Render/CWallpaper.cpp
+    src/WallpaperEngine/Render/OutputBlit.h
     src/WallpaperEngine/Render/WallpaperState.h
     src/WallpaperEngine/Render/WallpaperState.cpp
     src/WallpaperEngine/Render/Wallpapers/CScene.h
@@ -609,6 +610,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/ShaderStrayEndif.cpp
         src/WallpaperEngine/Testing/Cases/PropertyAnimation.cpp
         src/WallpaperEngine/Testing/Cases/BasePassCache.cpp
+        src/WallpaperEngine/Testing/Cases/OutputBlit.cpp
         src/WallpaperEngine/Testing/Cases/ScriptSource.cpp
         src/WallpaperEngine/Testing/Cases/ScriptValue.cpp
         src/WallpaperEngine/Testing/Cases/TextLayout.cpp
