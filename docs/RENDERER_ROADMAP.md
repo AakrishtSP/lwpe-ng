@@ -1,304 +1,144 @@
-# Renderer roadmap: pass planning, pass fusion, memory and video
+# Renderer roadmap
 
-This is a working roadmap for the renderer work discussed after the uncapped
-benchmark (see [`benchmarks/README.md`](../benchmarks/README.md)). It does not
-require Vulkan; GL 4.3 compute is an optional accelerator with a GL 3.3 fallback,
-and a Vulkan backend is a separate later decision that can reuse the same
-resource/pass model.
+Working roadmap for lwpe-ng renderer work after the uncapped benchmark (see
+[`benchmarks/README.md`](../benchmarks/README.md)). The KDE fork
+(`WallpaperEngineLover/linux-wallpaperengine-kde`, v0.9.13) is the reference;
+it still renders effects as independent GL passes and has no pass fusion or
+render graph. Work is measured with the headless 2560x1600 @ 2000 Hz iGPU
+harness, 3 runs per configuration with medians and spreads.
 
-## Reference: what `WallpaperEngineLover/linux-wallpaperengine-kde` adds
+## Status
 
-That repository is an independent, much larger fork of upstream
-`Almamu/linux-wallpaperengine` (not of this fork). Its goal is pixel/behaviour
-parity with Wallpaper Engine 2.8; it has ~183k LOC under
-`src/WallpaperEngine` (plus a Qt editor, V8 scripting via `libnode`, HarfBuzz
-text, OpenAL-compatible audio, CEF 156, KDE/Plasma integration, HDR, transitions,
-hotswap and 424 unit tests). Its relevant renderer tooling is:
+| Item | State | Evidence |
+|---|---|---|
+| Pass GPU timing and pass-log | done | `GL_TIME_ELAPSED` per-pass timings under `--render-debug pass-log`; pass-profile data below. |
+| Shared shaders/programs and on-disk shader cache | done | Implemented with `--no-shader-cache`; startup single-sample cold 2.32 s vs warm 2.22 s (`--no-shader-cache` 2.47 s vs cached 2.42 s); **no clear gain measured**. |
+| Sanitizer option and CI workflow | done | `LWE_SANITIZE` CMake option and `.github/workflows/sanitizers.yml`; ASan/UBSan unit-test build passes. Real-scene sanitizer run remains deferred. |
+| EffectBounds diagnostics | done | `--render-debug pass-log` logs bounded rects and full-fallback reason for every pass. |
+| EffectBounds (`--effect-bounds`) | rejected | Only 1 pass/frame bounded on `3521337568`; 4 tint + 2 waterwaves passes/frame on `3636445841` with the trialed tint rule. Off/on is slower or neutral on `3233738686`, `3521337568` and `3636445841`, and the KDE fork shows no gain either. The KDE fork's "large saving on big layers with small masks" claim was **not reproduced**. Kept opt-in only; removal recommended (awaiting approval). |
+| Tint EffectBounds rule | rejected | Added in `1c59572` (mask slot 1, safe mix-mode guard excluding `BLENDMODE` 0/5/10), visual diff max 0 on `3636445841`, but no end-to-end gain; reverted in `41538a4`. |
+| Bounded-pass copy-sync fix | done | Restored KDE parity in `b9bfeef`: skip the full `input -> written` copy when both FBOs already hold the same picture and copy drawn regions back `written -> input`; unit tested. Re-measured: still slightly slower with `--effect-bounds`. |
+| Golden pixel bound check | done | `tools/check_effect_bounds.py` renders off/on at `--playback-rate 0`, compares pixels with tolerance, and now fails if zero passes were bounded. |
+| Idle / lock pause | done | Documented in `README.md` with `hypridle` commands sending `SIGUSR1`/`SIGUSR2`. |
+| Built-in effect pass fusion | next | `3636445841`: tint + scroll + pulse = 7.00 ms of 13.83 ms/frame (50.6%); ceiling unmeasured. Next action: measure by skipping tint/scroll/pulse in a throwaway build (3 runs, medians); proceed only if GPU frame time drops >=15% and by more than run-to-run noise. Helps particular scenes such as `3636445841`, not Workshop effect chains (`3521337568` is dominated by base image passes and custom workshop `blend`/`scroll`/`spin`/`transform`). |
+| Pooled layer buffers | deferred | Profile shows fill-rate/effect passes and base-image sampling dominate; no measured FBO-allocation payoff. Revisit as a memory/RSS pass, not the next performance step. |
+| Godray fast path | deferred | Unmeasured; godrays are ~0.31 ms/frame (2.4%) on `3636445841`. Needs its own measurement on `3114170890`/`3659877246` before work. |
+| Blur/glow/contrast chain collapse | deferred | `localcontrast` ~1.32 ms/frame on `3636445841`; `shine` ~2.1 ms/frame on `3521337568`. Consider after the fusion-ceiling result; no target promised. |
+| Video/async I/O and Vulkan | deferred | No new measurement; keep existing zero-copy paths and revisit only if GL CPU overhead remains a proven bottleneck after the above. |
 
-- **Per-pass shader reuse and disk cache**: `ShaderCache` (translations, compiled
-  GL programs, ~256 MB pruning) plus shared translated shaders/programs keyed by
-  source digest; shader source can be released after link. No `--no-shader-cache`
-  equivalent exists in this fork.
-- **Pooled layer buffers**: most layers without effects/dependencies use shared
-  FBOs named `sb.<w>.<h>.<flags>.<index>` (`CImage::usesPooledBuffer` /
-  `assignLayerBuffers`), while named `_rt_imageLayerComposite_<id>_a/_b` buffers
-  stay private. Effect A/B targets can also swap contents
-  (`CFBO::swapContents`).
-- **`--effect-bounds`**: pre-scans the opacity mask into 32-texel tiles and draws
-  known mask-preserving effect passes (`shake`, `waterwaves`, `foliage sway`,
-  `shimmer`, periodic waterwaves, `iris`) only over the occupied regions;
-  requires GL 4.3 or `ARB_copy_image`. Huge saving on big layers with small
-  masks.
-- **Resolution/quality switches**: `--render-scale` (Wayland viewporter),
-  `--resolution full|half|quarter`, `--reflections on|off`, `--ssaa`,
-  `--post-processing`, plus gravity/hdr options — all a form of workload
-  reduction, not shader fusion.
-- **Web frames over dmabuf** (`--web-frames dmabuf/shm/auto`, browser in a
-  disposable process) instead of a CPU readback/upload per frame.
-- **Robustness/observability**: headless OpenGL driver, `DrawStats` counters,
-  render regression scripts, `LWE_SANITIZE` (ASan/UBSan/TSan), `runtime_analysis.py`
-  (valgrind/heaptrack/helgrind/callgrind + fuzz targets), parser/resource limits
-  and a security policy.
+## Measured results
 
-**What it does not do:** it still renders effects as independent GL passes. It
-has no render graph, transient-resource aliasing, pass fusion (tint/scroll/pulse
-folded into a sampling shader), compute-shader effect chains, or a Vulkan
-backend. It is also a different stack (V8 vs QuickJS, other CEF/driver
-integration, extra dependencies), so it should not be merged wholesale here.
+### Pass profile: `3521337568` (heaviest iGPU scene)
 
-### What to borrow / not borrow
+98 complete frames, 60.8 passes/frame, **17.37 ms/frame GPU**, 174.4M draw-target
+pixels/frame. Top shaders: `genericimage2` 2.30 ms (6.0 passes/frame),
+`workshop/2079971872/effects/blend` 1.80 ms (4x 1600x1600), `genericimage4`
+1.66 ms, `scroll` 1.40 ms, `waterwaves` 1.14 ms, `genericimage3` 1.03 ms,
+`shine_cast` 1.03 ms, `transform` 0.92 ms, `filmgrain` 0.68 ms, `spin` 0.56 ms.
+Built-in tint is rare (~1.1 passes/frame); the cost is base-image sampling plus
+repeated custom Workshop effect chains, which must not be fused.
 
-| From that fork | Decision here |
-|---|---|
-| Shader translation/program cache + shared `CPass` programs | **Borrow concept early** (phase 1); implement in our compact `Shader`/`CPass` model |
-| Pooled layer FBOs and effect A/B swap | **Borrow** (phase 1/2) with explicit lifetime/usage tracking |
-| `--effect-bounds` mask culling | **Borrow** (phase 1) behind a flag, validate with golden screenshots |
-| `--render-scale`, resolution/reflections switches | **Consider** as optional quality settings, not core plan |
-| dmabuf web frames / separate browser process | Out of scope for this roadmap (web wallpapers are a separate subsystem here) |
-| Sanitizer/analysis tooling, headless driver, golden render tests | **Borrow the approach** in phase 0 |
-| V8, HarfBuzz, OpenAL, KDE/HDR/editor/transitions/300-scene compatibility stack | **Do not import**; separate roadmap and large dependency/parity effort |
+### Pass profile: `3636445841`
 
-No mandatory new runtime dependency is needed for items 1–7. GPL-3.0 code can
-be reused with attribution, but this roadmap assumes clean reimplementation of
-the ideas in our own renderer.
+291 pass records over 3 frames: 97 passes/frame, **13.83 ms/frame GPU**.
+Top costs: `effects/tint` 4.38 ms (22 passes/frame; 7 full 2560x1600 composites
+and 15 layer-sized, ~59.8M px/frame), `genericimage4` 3.45 ms (14.7 passes),
+`effects/scroll` 1.40 ms (8), `effects/pulse` 1.22 ms (9), `localcontrast`
+1.32 ms across combine/gaussian/downsample (28), `effects/waterwaves` 0.57 ms
+(2), `effects/lwefusedshake_25_0` 0.45 ms, `effects/xray` 0.41 ms, godrays
+0.31 ms. Tint is cheap per pixel; its cost is fill-rate/bandwidth.
 
-## Measuring success
+### EffectBounds eligibility and pass breakdown
 
-Use the uncapped benchmark setup already in `benchmarks/README.md` (headless
-2560x1600 @ 2000 Hz, DRI/PRIME verification, timestamp hook, RSS/VRAM sampling)
-as the acceptance harness:
+- **`3521337568`** (54 logged frames): **1 bounded pass/frame**
+  (`effects/waterwaves`, 38 rects, 2111x817). Rest per frame: 11 base/first
+  passes with no ping-pong input (11 `genericimage4`/`genericimage2`), 9 with no
+  rule or `MASK=0` (`effects/shake` has no mask; custom/generic shaders lack
+  rules), 5 non-main/sub FBO pairs (`flat`, `genericimage3`, `shine_combine`),
+  4 explicit-target passes (`shine` downsample/cast/gaussian), and intentional
+  bypasses (12 puppet mesh, 11 passthrough, 2.4 particles).
+- **`3636445841`** (57 logged frames): **6 bounded passes/frame with the tint
+  rule** (4 tint + 2 waterwaves); after reverting tint, 2/frame. Rest per frame:
+  23 no rule or `MASK=0` (14 no rule: pulse/scroll/xray/lwefusedshake; 9 tint
+  with no mask), 25 non-main/sub FBO pairs (tint, localcontrast combine, pulse,
+  scroll, godrays combine, genericimage3), 25 explicit-target passes
+  (localcontrast/godrays), 12.1 base `genericimage4` passes with no input, 2
+  dense-mask full-rect tint passes, 2.7 particle bypasses.
+- **Verdict:** no digest mismatch, missing-rule bug or mask-loading bug was
+  found; bounded rules match at runtime (waterwaves, tint trial). The no-gain
+  cause is an **inherent eligibility limit shared with KDE** (few eligible
+  passes, most without a mask/rule/ping-pong pair) plus the missing copy-sync
+  optimization, which was a real port deviation but fixing it did not produce a
+  gain beyond noise. The KDE original also bounds only waterwaves on these
+  scenes and shows no gain.
 
-- Per scene, record **max 1 s / mean / 1% low** FPS, engine GPU ms, CPU %,
-  GPU busy %, RSS, VRAM, pass count, draw calls, shader program count, FBO
-  allocations and aliases.
-- Golden screenshots per scene/property preset; compare pixels (exact for
-  structure/UI, tolerance for floating-point reorderings where unavoidable).
-- Targets (not guarantees): godray scenes `3114170890` and `3659877246` gain
-  20–35% iGPU mean; `3636445841`, `3533908186`, `3521337568` cut GPU frame time
-  by 25–50%; `3233738686` gain 20–40%; `3470764447` cut CPU/decode cost without
-  losing zero-copy; scene-switch RSS/VRAM drops immediately; no regression on
-  the 7 already-fast scenes.
+### EffectBounds before/after timing (iGPU, 3 runs each, medians)
 
-## Phase 0 — instrumentation and safety net (1–2 days)
+| Configuration | `3521337568` off | `3521337568` on | `3636445841` off | `3636445841` on |
+|---|---:|---:|---:|---:|
+| lwpe-ng, before copy-sync (tint trial) | - | - | 12.81 ms / 68.72 FPS | 13.10 ms / 67.11 FPS |
+| lwpe-ng, after copy-sync (tint trial) | 16.75 ms / 53.25 FPS | 17.16 ms / 51.75 FPS | 12.67 ms / 70.30 FPS | 12.88 ms / 69.44 FPS |
+| KDE fork `03e80ae` | 25.36 ms / 35.38 FPS | 25.93 ms / 34.66 FPS | 56.56 ms / 16.77 FPS | 56.53 ms / 16.81 FPS |
 
-- Add a `--render-debug stats` (or extend `--render-debug`) output behind a
-  compile/runtime flag: per frame pass records, unique shader/program count,
-  FBO allocations/reuses, draw calls, full-screen pixels shaded, and per-timing
-  zones. Capture the baseline before changing anything.
-- Add golden screenshot tests for the 13 benchmark scenes plus one property
-  mutation and one live scene switch; store reference images externally or in
-  a test fixture directory, with a tolerance-aware comparator.
-- Build an ASan/UBSan configuration (`-fsanitize=address,undefined`, optional
-  `-DLWE_SANITIZE` equivalent) and a fuzzer target for `scene.pkg`/texture/JSON
-  parsers; run it once on the scene corpus. Add a sanitizer smoke test to CI.
-- Split benchmark results per change so wins are attributable.
+Spreads (min..max, GPU ms): lwpe-ng `352` off 16.72..16.75, on 17.08..17.21;
+`363` off 12.64..12.72, on 12.87..12.99. KDE `352` off 25.20..25.54, on
+25.87..25.97; `363` off 56.12..56.96, on 55.93..56.99. Copy-sync narrowed the
+`363` on-minus-off gap from 0.29 ms to 0.21 ms, still slower, and `352` remains
+~0.41 ms slower ON. Earlier `3233738686` (3 runs): mean FPS 111.89 -> 108.27,
+GPU 7.277 -> 7.567 ms/frame, 1% low 82.70 -> 80.57; pixel diff max 2, 0 pixels
+>2. `3636445841` with the tint rule: pixel diff max 0, bounded=6, PASS.
+Caption: KDE was compared only against its own off/on baseline, not against
+lwpe-ng absolute numbers.
 
-## Phase 1 — low-risk wins, borrow the good ideas (1–2 weeks)
+### GL verification and CPU check
 
-These deliver measurable gains without a full graph rewrite:
+Apitrace `--api egl` traces on both scenes (2 frames each) show scissors are set
+only in ON runs: `glScissor` calls 1 -> 77 (`352`) and 1 -> 215 (`363`),
+`GL_SCISSOR_TEST` enables 0 -> 2 and 0 -> 12. Pixel-drawn profiling was
+unavailable (`--ppd` reports 0 pixels on this Mesa/EGL setup), and
+`glCopyImageSubData` is invisible to apitrace because GLEW calls it through a
+resolved function pointer; copy GPU time therefore could not be read from the
+trace. RenderDoc was skipped because pixels and GL state were correct.
+`perf` showed no steady-state render-loop hot spot (samples dominated by
+startup/regex and screenshot encoding; Gallium share rose ~2.4 points); the
+CPU% rise on ON runs is consistent with more split draw calls/scissor state.
 
-1. **Shader/program cache and sharing (`CPass`, `Shader`, `GLSLContext`)**
-   - Share translated GLSL and linked GL program objects by full source digest
-     across `CPass` instances (today every pass compiles its own program).
-   - Add an on-disk shader translation/program cache under
-     `$XDG_CACHE_HOME/lwpe-ng/shaders` using atomic writes, checksum keys,
-     versioning and pruning (cap ~128–256 MB); GL program binaries via
-     `glGetProgramBinary` where supported, fall back to linking.
-   - Release vertex/fragment source strings and glslang/SPIRV-Cross temporaries
-     after link; keep only debug/source comments when `--render-debug` asks.
-   - Add `--no-shader-cache` and clear stale entries on driver/version changes.
-2. **FBO pooling / layer buffer reuse (`FBOProvider`, `CFBO`, `CImage`, `CScene`)**
-   - Reuse pooled layer buffers by `(width, height, format, flags, index)` for
-     layers proven not referenced by other layers/particles/fog/dependencies,
-     matching the reference fork's `sb.*` rule using our own lifetime check.
-   - Return buffers to a pool on layer release and scene switch; clear/reuse
-     safely (GL has no explicit barriers but read-after-write ordering is
-     implicit per command stream; do not alias two live reads).
-   - Start with per-scene pools; later extend to transient aliasing by lifetime
-     (phase 2) rather than only name matching.
-3. **`--effect-bounds` mask culling (`CImage`, `CPass`, new `EffectBounds`)**
-   - Pre-scan opacity masks at setup/property change into tiles; for a small
-     allow-list of statistically mask-preserving built-in shaders, draw only
-     occupied tiles/scissor regions (fallback to full quad for custom shaders,
-     puppet meshes, passthrough children, GL < 4.3 / no `ARB_copy_image`).
-   - Must handle animated masks (rescan per frame or dirty-region update) and
-     live property changes; validate pixel-identical output on the golden corpus.
-4. **Scene texture/shader lifetime and format reductions (`CImage`, `CTexture`,
-   `TextureCache`, `CFBO`)**
-   - On scene switch release uncached textures/video players/shaders/FBOs
-     immediately (keep only the bounded shared asset cache).
-   - Map FBO formats to the narrowest: `R8`/`RG8`/`RGBA8`/`RGBA16F` as authored;
-     avoid unconditional RGBA8 for masks/mono targets; allocate mip levels only
-     when sampled/animated.
-   - Cap decoded image cache and track RSS/VRAM; expose stats in debug output.
-5. **Godray fast path (`CImage::isGodraysEffect`, `CPass`, `{311,365}`)**
-   - Keep `--disable-godrays`; add an optimized implementation path that merges
-     each godray group's 4–5 passes into fewer lower-res passes / shared buffers
-     and shares intermediate half-res targets across repeated groups where the
-     result is identical. Validate against current screenshots at tolerance;
-     keep old path under a hidden debug switch.
-6. **Cheap quality knobs (optional, mirror reference fork):**
-   `--render-scale` for Wayland viewporter and `--reflections off` to skip the
-   scene copy/mip chain when reflection materials are unused. Useful for low-end
-   outputs without changing default behaviour.
+### Shader cache and sanitizers
 
-Acceptance for phase 1: measurable reduction in shader compile time/program count,
-FBO count and scene-switch RSS/VRAM; 20%+ iGPU gain on `3114170890`/`3659877246`
-from godray fast path/mask culling; pixel corpus within tolerance; no change on
-fast scenes.
+Shader cache: cold vs warm single sample 2.32 s vs 2.22 s; `--no-shader-cache`
+2.47 s vs cached 2.42 s — **no clear gain measured** (Mesa/scene loading
+dominates). Sanitizers: ASan/UBSan unit tests pass; a real-scene sanitizer
+run was not done.
 
-## Phase 2 — pass planner + simple pass fusion (2–4 weeks)
+## Remaining plan (ordered by measured payoff)
 
-### 2a. Per-scene pass plan (`CImage`, `CScene`, `CPass`, `FBOProvider`, new `RenderPlan`)
+1. **Measure the fusion ceiling on `3636445841`** (next, unmeasured): make a
+   throwaway build that skips `effects/tint`, `effects/scroll` and
+   `effects/pulse`, run 3 runs vs baseline on iGPU, and compare median GPU
+   frame time and run-to-run spread. Go only if GPU frame time drops **>=15%**
+   and by more than noise; do not commit the throwaway build, and do not start
+   fusion if the gate fails. Measured ceiling candidate: 7.00 ms of
+   13.83 ms/frame (50.6%).
+2. **If the gate passes, fuse built-in trivial passes** (`tint`, `scroll`,
+   `pulse`, and similar constant/UV effects) into the sampling shader for
+   `3636445841`-style built-in chains. Fuse only exact built-in digests with
+   mask/constant semantics preserved, golden-image checks, and a debug switch;
+   do not touch Workshop custom shader chains or `3521337568`'s dominant
+   `blend`/`scroll`/`spin`/`transform` chain.
+3. **Collapse measured hot built-in chains** after fusion: `localcontrast`
+   (~1.32 ms/frame on `3636445841`) and `shine` blur/combine groups
+   (~2.1 ms/frame on `3521337568`), reusing / shrinking intermediate targets; measure
+   before/after.
+4. **Decide EffectBounds disposition:** recommend removing it (and the opt-in
+   flag) because no measured scene or KDE baseline benefits; keep only if a
+   future scene shows sparse masks where off/on clears noise. Removal awaits
+   user approval.
+5. **Deferred, only with new measurements:** pooled layer buffers (memory/RSS
+   pass), godray fast path (first measure `3114170890`/`3659877246`), video /
+   async shader compile work, and optional Vulkan backend after GL CPU overhead
+   is proven to dominate.
 
-- At scene setup and on property/effect visibility changes, compile each layer's
-  effect chain into an explicit plan:
-  - ordered pass nodes (`shader`, `target`, input bindings, framebuffer format/size,
-    blend/depth/cull state);
-  - transient vs persistent targets (which `_rt_*`/composite buffers are read by
-    other layers, scripts, particles, references, post-processing);
-  - read/write dependency edges and hazards (feedback loops, aliasing rules);
-  - buffer assignment with ping-pong parity (`_a`/`_b`) and swap operations.
-- Re-evaluate only affected layers on property/script changes; leave static plans
-  unchanged between frames.
-- Execute the plan with explicit GL ordering and, later, a backend-neutral
-  command interface if a Vulkan backend is still desired. In GL, avoid redundant
-  `glBindFramebuffer`/state calls by caching pipeline state per pass; add
-  `glTextureBarrier`/memory barriers only where GL requires (feedback/loop).
-- Alias transient `_rt_*` targets by (format,size,lifetime) using liveness from
-  the plan; never alias a target still read by another node or deferred pass.
-
-### 2b. Fuse trivial per-layer effects (`CImage`, `Shader`, `CPass`, new
-shader-chain builder)
-
-- Target effects that are a simple UV/transform or color operation and currently
-  cost a whole full-screen pass per layer: `scroll`, `tint`, `opacity`, `pulse`,
-  `shake` (vertex UV displacement + bounds), and `foliagesway` where it maps to a
-  vertex/texture lookup. Implement as a generated wrapper shader that samples the
-  layer texture with the combined transform/color, merging the effect's constants
-  into uniforms (preserving live updates).
-- Guard with strict eligibility rules: only exact built-in shader hashes,
-  known material/constant semantics, no custom Workshop shaders, no feedback
-  reads or non-trivial blend/compose changes; fall back to individual passes
-  otherwise. Never fuse across a target that other layers read unless the plan
-  proves equivalence.
-- Validate against golden images (exact/tolerance) and retain a debug switch to
-  disable fusion for A/B comparisons.
-- Highest raw opportunity: `3636445841` (386 passes, 88 tint + 36 pulse + 32
-  scroll), `3233738686` (36 foliage sway + pulse/shake), `3533908186` (20
-  foliage sway + 16 shake).
-
-Acceptance: `3636445841`/`3233738686`/`3533908186` show large pass-count drops
-and 25–50% GPU/CPU time improvement; `--render-debug stats` proves fewer passes;
-no visual regressions in the scene corpus.
-
-## Phase 3 — collapse blur/glow/contrast chains + compute (4–8 weeks)
-
-- **Chain collapse (GL 3.3 fallback + GL 4.3 compute path):**
-  - `localcontrast` (`3636445841`: 56 gaussian + 56 downsample/combine passes):
-    replace with a single downsampled blur/contrast compute or combined
-    separable pass with shared intermediate targets instead of per-object chains.
-  - `shine` (64 passes in `3533908186`), `waterwaves` (24), godrays (20–40),
-    bloom/reflection chains: use half/quarter resolution throughout, merge
-    cast/blur/combine stages, reuse shared scratch targets, avoid redundant
-    composites.
-  - Share chains across consecutive layers/objects only when their inputs and
-    parameters are identical or can be atlased/batched without changing output;
-    start with per-layer chain collapse, then profile sharing opportunities.
-- **Compute path (`GL 4.3 / GL_ARB_compute_shader`; fallback to GL 3.3):**
-  - blurs/local contrast/godrays via compute dispatches with shared memory and
-    fewer taps; texture load/store or image2D; explicit `glMemoryBarrier` between
-    chains.
-  - particle update/reduction and audio spectrum bars only if profiling shows
-    they are hot (currently scene/effect fragment work dominates); keep CPU
-    fallback.
-  - A later Vulkan backend can reuse the same pass/graph declarations; do not
-    block phases 0–3 on Vulkan.
-- **Dynamic effects/live updates:** dirty-chain rebuild on property changes;
-  cache compiled chains; ensure script-driven effects still update per frame via
-  uniforms rather than structural rebuilds.
-
-Acceptance: GPU frame time on `3521337568`, `3533908186`, `3636445841`,
-`3114170890`, `3659877246` reduced substantially; fast scenes unchanged; no
-precision artifacts beyond tolerance.
-
-## Phase 4 — video and async I/O (`GLPlayer`, `CTexture`, `CImage`, `WaylandOpenGLDriver`)
-
-- Keep AMD VAAPI zero-copy and NVIDIA NVDEC zero-copy paths intact (benchmark
-  `3470764447`); verify after every change.
-- Evaluate reduced-resolution decode for scenes whose layer screen footprint is
-  below the video's native resolution (e.g., 4K video textures displayed in a
-  small/medium layer), exposed as an explicit quality option or automatically
-  only when provably equivalent overhead; compare decode/upload/GPU savings.
-- Move video frame setup/update work off the main render path where libmpv/GL
-  permits (shared GL context or pre-upload staging); avoid CPU download/upload in
-  copy modes; keep explicit sync/fence handling.
-- Async shader compilation worker pool (build on phase 1 cache): compile chains
-  in background on scene load, show last frame/placeholder while ready; avoid
-  blocking startup for cold scenes.
-- Web wallpapers if in scope later: dmabuf frame transfer/separate process from
-  the reference fork instead of CPU BGRA upload per frame.
-
-Acceptance: `3470764447` CPU per frame/mean FPS improved; zero-copy decoders still
-selected; no video screenshot/first-frame regression; no dGPU wake on iGPU runs.
-
-## Phase 5 — optional Vulkan backend (decision after phases 1–3)
-
-Only worth doing if:
-- the pass/resource model is already backend-neutral, and
-- GL driver CPU overhead remains a measured bottleneck after shader cache,
-  pooling/fusion/chain collapse.
-
-If pursued, implement Vulkan behind the same `RenderPlan`/resource interfaces:
-existing SPIR-V output skips SPIRV-Cross; add descriptor/push-constant layouts,
-pipeline cache, explicit barriers/aliasing, Wayland swapchain with explicit sync,
-fallbacks for X11/GL. Keep GL backend as default until parity/perf is proven.
-
-## Profile result (2026-12-31)
-
-Task 6 was run on the heaviest scene, `3636445841` (67.6 fps iGPU, 12.9 ms engine GPU/frame), using
-`--render-debug pass-log` with per-pass `GL_TIME_ELAPSED` queries. Over the sampled frames:
-
-- `effects/tint`: 4.38 ms/frame (34%)
-- `genericimage4`: 3.45 ms/frame (27%)
-- `effects/scroll`: 1.40 ms/frame (11%)
-- `effects/pulse`: 1.22 ms/frame (9.5%)
-- `effects/localcontrast` (combine + gaussian): 1.06 ms/frame (8.3%)
-- `effects/waterwaves`: 0.57 ms/frame (4.4%)
-- `effects/godrays_*`: 0.31 ms/frame (2.4%)
-
-Conclusion: the next optimization target is **phase 2 pass fusion** (`tint`, `scroll`,
-`pulse`, then `genericimage4` sampling) rather than pooled layer buffers. Phase 3
-chain collapse still matters, but godrays are not the 363 bottleneck despite their
-earlier benchmark impact on 311/365. Pooled layer buffers are therefore deferred to
-a memory-focused pass, not the performance-critical path.
-
-## Idle / lock pause
-
-Task 7 is documented in `README.md` under "Pausing from other programs" using
-`hypridle` `lock_cmd`/`unlock_cmd`/`before_sleep_cmd`/`after_sleep_cmd` and a
-300-second idle listener that send `SIGUSR1`/`SIGUSR2`.
-
-## Measured results (2026-12-31)
-
-- **Task 2, EffectBounds (`3233738686`, 3 runs each):** mean FPS 111.89 -> 108.27 (-3.23%), engine GPU 7.277 -> 7.567 ms/frame (+3.99%), 1% low 82.70 -> 80.57. The integration is visually near-exact (max 2/255, 0 pixels > 2 at `--playback-rate 0`), but on this scene the scissor + `glCopyImageSubData` overhead slightly exceeds the saved fill. Keep `--effect-bounds` **opt-in** and reassess only for scenes/layers with much sparser masks.
-- **Task 1, EffectBounds count and timing (`3521337568`, 3 runs each):** only **1 of 62 passes** is bounded (`effects/waterwaves`, 38 rects), 0 empty-mask skips, 29 full-fallback, 32 not routed through `renderBounded`. Off: mean 46.78 FPS, 18.56 ms/frame, 1% low 34.40. On: 44.61 FPS, 19.41 ms/frame, 1% low 34.28 (-4.6% FPS, +0.85 ms GPU). The single bounded pass cannot repay the scissor + `glCopyImageSubData` overhead. Keep `--effect-bounds` **opt-in**; `--render-debug pass-log` now logs each pass' outcome and fallback reason.
-- **Task 2, profile `3521337568` (heaviest iGPU scene, 98 complete frames):** 60.8 passes/frame, 17.37 ms/frame GPU, 174.4M draw-target pixels/frame. Top shaders: `genericimage2` 2.30 ms (6.0 passes/frame), `workshop/2079971872/effects/blend` 1.80 ms (4x 1600x1600), `genericimage4` 1.66 ms, `scroll` 1.40 ms, `waterwaves` 1.14 ms, `genericimage3` 1.03 ms, `shine_cast` 1.03 ms, `transform` 0.92 ms, `filmgrain` 0.68 ms, `spin` 0.56 ms. `tint` is only ~1.1 passes/frame here, so a tint-only fix will not generalize; the real cost is large base-image passes and repeated workshop effect chains (`blend` x4, `scroll` x3, `spin`, `transform`, `fisheye`) on 1600x1600/2560x1280 targets.
-- **Task 5, shader cache (`3636445841`):** cold 2.32 s vs warm 2.22 s wall time; `--no-shader-cache` 2.47 s vs cached 2.42 s. The cache helps, but modestly; Mesa/scene loading dominate.
-- **Task 6, pass profile (`3636445841`):** `effects/tint` 4.38 ms (34%), `genericimage4` 3.45 ms (27%), `scroll` 1.40 ms (11%), `pulse` 1.22 ms (9.5%), `localcontrast` 1.06 ms (8.3%), `waterwaves` 0.57 ms (4.4%), godrays 0.31 ms (2.4%). Next optimization is phase 2 pass fusion (tint/scroll/pulse, then genericimage4 sampling), not pooled layer buffers or godrays.
-
-## Cross-cutting risks
-
-- **Workshop shader compatibility:** custom shaders/properties animate constants
-  and depend on exact effect ordering; eligibility gates + pixel corpus are
-  mandatory. Never fuse/change a custom shader.
-- **GL state leaks/threading:** existing code relies on GL context current on the
-  render thread; compute/async work must use shared-context synchronization
-  carefully (test with ASan/TSan and real scenes).
-- **Mask/region optimization correctness:** animated masks and script-driven
-  opacity must invalidate cached tile maps; add per-frame dirty tests.
-- **Memory/VRAM:** pooling/aliasing must track external references (scripts,
-  particles, post-processing, reflection copies) — start conservative, add
-  assertions/stats for double-use.
-- **Scope:** do not mix this roadmap with a Rust/Zig rewrite or CEF/mpv changes;
-  measure each phase independently against the benchmark harness.
+Cross-cutting risks: custom Workshop shaders can animate constants/order and
+must never be fused or bounded; GL state changes need pixel/golden checks
+(animated/script masks must invalidate cached tile maps); keep AMD iGPU default
+and no dGPU wake.
