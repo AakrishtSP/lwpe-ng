@@ -62,8 +62,16 @@ def hctl(*args, timeout=10):
     return (r.stdout + r.stderr).strip()
 
 
-def toggle_plugin():
-    r = subprocess.run(["dms", "ipc", "call", "plugins", "toggle", "dux-lwpe-ng"], capture_output=True, text=True)
+def disable_plugin():
+    r = subprocess.run(["dms", "ipc", "call", "plugins", "disable", "dux-lwpe-ng"], capture_output=True, text=True)
+    # make sure no stale engine processes survive the plugin being disabled
+    subprocess.run(["pkill", "-f", "build/output/linux-wallpaperengine"], capture_output=True)
+    time.sleep(2)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def enable_plugin():
+    r = subprocess.run(["dms", "ipc", "call", "plugins", "enable", "dux-lwpe-ng"], capture_output=True, text=True)
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
@@ -347,7 +355,7 @@ def main():
     rows = []
     extra_flags = args.extra_flags.split() if args.extra_flags else []
     print(f"sig={SIG} scenes={len(scenes)} warm={WARM}s dur={DUR}s out={OUT}", flush=True)
-    rc, msg = toggle_plugin()
+    rc, msg = disable_plugin()
     print("plugin off:", rc, msg, flush=True)
     time.sleep(2)
     for _ in range(20):
@@ -380,7 +388,7 @@ def main():
     finally:
         if headless:
             remove_headless(headless)
-        rc, msg = toggle_plugin()
+        rc, msg = enable_plugin()
         print("plugin on:", rc, msg, flush=True)
         time.sleep(2)
         with open(csvpath, "w", newline="\n") as f:

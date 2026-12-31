@@ -1829,7 +1829,14 @@ void CImage::pinpongFramebuffer (std::shared_ptr<const CFBO>* drawTo, std::share
 }
 
 bool CImage::renderBounded (Effects::CPass* pass) {
+    const auto& appSettings = this->getScene ().getContext ().getApp ().getContext ().settings;
+    const bool passLog = appSettings.render.debug.passLog;
+
     if (pass == nullptr || pass->getTarget ().has_value () || this->m_mainFBO == nullptr || this->m_subFBO == nullptr) {
+	if (passLog) {
+	    sLog.out ("Effect bounds object=", this->getId (), " shader=",
+		      pass != nullptr ? pass->getPass ().shader : std::string ("<none>"), " full fallback (ineligible)");
+	}
 	return false;
     }
 
@@ -1838,6 +1845,10 @@ bool CImage::renderBounded (Effects::CPass* pass) {
     const auto* input = dynamic_cast<const CFBO*> (inputShared.get ());
 
     if (written == nullptr || input == nullptr || written == input) {
+	if (passLog) {
+	    sLog.out ("Effect bounds object=", this->getId (), " shader=", pass->getPass ().shader,
+		      " full fallback (no io pair)");
+	}
 	return false;
     }
 
@@ -1847,6 +1858,10 @@ bool CImage::renderBounded (Effects::CPass* pass) {
 
     if (!pairWritten || written->getRealWidth () != input->getRealWidth ()
 	|| written->getRealHeight () != input->getRealHeight () || written->getFormat () != input->getFormat ()) {
+	if (passLog) {
+	    sLog.out ("Effect bounds object=", this->getId (), " shader=", pass->getPass ().shader,
+		      " full fallback (io mismatch)");
+	}
 	return false;
     }
 
@@ -1856,10 +1871,14 @@ bool CImage::renderBounded (Effects::CPass* pass) {
 
     if (regions == nullptr
 	|| (regions->size () == 1 && regions->front ().width >= width && regions->front ().height >= height)) {
+	if (passLog) {
+	    sLog.out ("Effect bounds object=", this->getId (), " shader=", pass->getPass ().shader,
+		      " full fallback (", regions == nullptr ? "no rule/mask" : "full rect", ")");
+	}
 	return false;
     }
 
-    if (this->getScene ().getContext ().getApp ().getContext ().settings.render.debug.passLog) {
+    if (passLog) {
 	sLog.out (
 	    "Effect bounds object=", this->getId (), " shader=", pass->getPass ().shader, " ",
 	    regions->size () == 0 ? std::string ("empty mask, skip") : std::to_string (regions->size ()) + " rectangles",
