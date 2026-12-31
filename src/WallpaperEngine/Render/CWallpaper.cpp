@@ -354,6 +354,9 @@ void CWallpaper::render (
     glPushDebugGroup (GL_DEBUG_SOURCE_APPLICATION, 0, -1, "Rendering scene");
 #endif /* !NDEBUG */
     if (needsSceneRender) {
+	if (this->getContext ().getApp ().getContext ().settings.render.debug.passLog) {
+	    sLog.out ("Effect bounds frame=", currentFrame);
+	}
 	this->renderFrame (sceneViewport);
 	this->m_lastRenderedFrame = currentFrame;
     }

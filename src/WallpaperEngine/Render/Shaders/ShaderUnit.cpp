@@ -19,6 +19,7 @@
 #include "WallpaperEngine/Render/Shaders/Variables/ShaderVariableVector4.h"
 
 #include "WallpaperEngine/Data/Builders/VectorBuilder.h"
+#include "WallpaperEngine/Data/Utils/Fnv1a.h"
 #include "WallpaperEngine/FileSystem/Container.h"
 
 #define SHADER_HEADER(filename)                                                                                        \
@@ -706,6 +707,14 @@ void ShaderUnit::parseParameterConfiguration (
 const ComboMap& ShaderUnit::getCombos () const { return this->m_combos; }
 
 const ComboMap& ShaderUnit::getDiscoveredCombos () const { return this->m_discoveredCombos; }
+
+uint64_t ShaderUnit::getFileDigest () const {
+    if (!this->m_fileDigest.has_value ()) {
+	this->m_fileDigest = WallpaperEngine::Data::Utils::fnv1a (this->m_content);
+    }
+
+    return *this->m_fileDigest;
+}
 
 void ShaderUnit::linkToUnit (const ShaderUnit* unit) { this->m_link = unit; }
 

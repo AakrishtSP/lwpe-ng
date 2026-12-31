@@ -123,6 +123,20 @@ list(APPEND CMAKE_MODULE_PATH "${CEF_ROOT}/cmake")
 
 find_package(CEF REQUIRED)
 
+set(LWE_SANITIZE "" CACHE STRING "Build with sanitizers: address, address;undefined or thread (tools/runtime_analysis.py)")
+
+if (LWE_SANITIZE)
+    string (REPLACE ";" "," lwe_sanitize_list "${LWE_SANITIZE}")
+    set (lwe_sanitize_flags "-fsanitize=${lwe_sanitize_list} -fno-omit-frame-pointer -g1")
+    if (lwe_sanitize_list MATCHES "undefined|thread")
+	set (lwe_sanitize_flags "${lwe_sanitize_flags} -fno-sanitize=vptr")
+    endif ()
+    set (CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${lwe_sanitize_flags}")
+    set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${lwe_sanitize_flags} -Wno-error=maybe-uninitialized -Wno-error=tsan")
+    set (CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -fsanitize=${lwe_sanitize_list}")
+    set (CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -fsanitize=${lwe_sanitize_list}")
+endif ()
+
 # remove some switches that forbid us from using things that are commonplace in our codebase
 list(REMOVE_ITEM CEF_CXX_COMPILER_FLAGS -fno-exceptions)
 list(REMOVE_ITEM CEF_CXX_COMPILER_FLAGS -fno-rtti)
@@ -406,6 +420,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Shaders/ShaderUnit.h
     src/WallpaperEngine/Render/Shaders/GLSLContext.cpp
     src/WallpaperEngine/Render/Shaders/GLSLContext.h
+    src/WallpaperEngine/Render/Shaders/ShaderCache.cpp
+    src/WallpaperEngine/Render/Shaders/ShaderCache.h
 
     src/WallpaperEngine/Render/Helpers/ContextAware.cpp
     src/WallpaperEngine/Render/Helpers/ContextAware.h
@@ -474,6 +490,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/CFBO.cpp
     src/WallpaperEngine/Render/Objects/Effects/CPass.h
     src/WallpaperEngine/Render/Objects/Effects/CPass.cpp
+    src/WallpaperEngine/Render/Objects/Effects/EffectBounds.h
+    src/WallpaperEngine/Render/Objects/Effects/EffectBounds.cpp
 
     src/WallpaperEngine/WebBrowser/CEF/RenderHandler.cpp
     src/WallpaperEngine/WebBrowser/CEF/RenderHandler.h
@@ -626,6 +644,10 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/ShaderOutput.cpp
         src/WallpaperEngine/Testing/Cases/ParticleFilter.cpp
         src/WallpaperEngine/Testing/Cases/EffectFilter.cpp
+        src/WallpaperEngine/Testing/Cases/EffectBounds.cpp
+        src/WallpaperEngine/Testing/Cases/CursorSize.cpp
+        src/WallpaperEngine/Testing/Cases/AudioSeek.cpp
+        src/WallpaperEngine/Testing/Cases/ShaderCache.cpp
         src/WallpaperEngine/Testing/Cases/ShellCompletions.cpp)
 endif()
 

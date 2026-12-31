@@ -1,5 +1,6 @@
 #include "CImage.h"
 #include "BasePassCache.h"
+#include "Effects/EffectBounds.h"
 #include "EffectFilter.h"
 #include "CompositeSize.h"
 #include "PuppetUv.h"
@@ -1828,6 +1829,88 @@ void CImage::pinpongFramebuffer (std::shared_ptr<const CFBO>* drawTo, std::share
     this->m_currentSubFBO = currentMainFBO;
 }
 
+bool CImage::renderBounded (Effects::CPass* pass, const bool buffersEqual) {
+    const auto& appSettings = this->getScene ().getContext ().getApp ().getContext ().settings;
+    const bool passLog = appSettings.render.debug.passLog;
+
+    if (pass == nullptr || pass->getTarget ().has_value () || this->m_mainFBO == nullptr || this->m_subFBO == nullptr) {
+	if (passLog) {
+	    sLog.out ("Effect bounds object=", this->getId (), " shader=",
+		      pass != nullptr ? pass->getPass ().shader : std::string ("<none>"), " full fallback (ineligible)");
+	}
+	return false;
+    }
+
+    const auto written = pass->getDestination ();
+    const auto inputShared = pass->getInput ();
+    const auto* input = dynamic_cast<const CFBO*> (inputShared.get ());
+
+    if (written == nullptr || input == nullptr || written == input) {
+	if (passLog) {
+	    sLog.out ("Effect bounds object=", this->getId (), " shader=", pass->getPass ().shader,
+		      " full fallback (no io pair)");
+	}
+	return false;
+    }
+
+    const bool pairWritten
+	= (written == this->m_mainFBO.get () && input == this->m_subFBO.get ())
+	|| (written == this->m_subFBO.get () && input == this->m_mainFBO.get ());
+
+    if (!pairWritten || written->getRealWidth () != input->getRealWidth ()
+	|| written->getRealHeight () != input->getRealHeight () || written->getFormat () != input->getFormat ()) {
+	if (passLog) {
+	    sLog.out ("Effect bounds object=", this->getId (), " shader=", pass->getPass ().shader,
+		      " full fallback (io mismatch)");
+	}
+	return false;
+    }
+
+    const auto width = static_cast<int> (written->getRealWidth ());
+    const auto height = static_cast<int> (written->getRealHeight ());
+    const auto* regions = pass->effectRegions ({ width, height });
+
+    if (regions == nullptr
+	|| (regions->size () == 1 && regions->front ().width >= width && regions->front ().height >= height)) {
+	if (passLog) {
+	    sLog.out ("Effect bounds object=", this->getId (), " shader=", pass->getPass ().shader,
+		      " full fallback (", regions == nullptr ? "no rule/mask" : "full rect", ")");
+	}
+	return false;
+    }
+
+    if (passLog) {
+	sLog.out (
+	    "Effect bounds object=", this->getId (), " shader=", pass->getPass ().shader, " ",
+	    regions->size () == 0 ? std::string ("empty mask, skip") : std::to_string (regions->size ()) + " rectangles",
+	    " of ", width, "x", height
+	);
+    }
+
+    if (EffectBounds::fullCopyNeeded (buffersEqual)) {
+	glCopyImageSubData (
+	    input->getTextureID (0), GL_TEXTURE_2D, 0, 0, 0, 0, written->getTextureID (0), GL_TEXTURE_2D, 0, 0, 0, 0,
+	    width, height, 1
+	);
+    }
+
+    // a mask without a single non-zero texel leaves the picture as it is
+    if (regions->empty ()) {
+	return true;
+    }
+
+    pass->render (regions);
+
+    for (const auto& rect : EffectBounds::copyBackRects (*regions)) {
+	glCopyImageSubData (
+	    written->getTextureID (0), GL_TEXTURE_2D, 0, rect.x, rect.y, 0, input->getTextureID (0), GL_TEXTURE_2D, 0,
+	    rect.x, rect.y, 0, rect.width, rect.height, 1
+	);
+    }
+
+    return true;
+}
+
 void CImage::render () {
     // do not try to render something that did not initialize successfully
     if (!this->m_initialized) {
@@ -1896,6 +1979,11 @@ void CImage::render () {
     }
 
     auto cur = this->m_passes.begin ();
+    const auto& appSettings = this->getScene ().getContext ().getApp ().getContext ().settings;
+    const bool boundedEffects = appSettings.general.effectBounds && !this->m_hasPuppetMesh
+	&& !this->getImage ().model->passthrough && (GLEW_VERSION_4_3 || GLEW_ARB_copy_image);
+
+    bool previousBounded = false;
 
     for (const auto end = this->m_passes.end (); cur != end; ++cur) {
 	if (std::next (cur) == end) {
@@ -1903,6 +1991,8 @@ void CImage::render () {
 	}
 
 	if (skipBasePass && cur == this->m_passes.begin ()) {
+	    // skipped base pass is the first pass; leaves buffers unequal
+	    previousBounded = false;
 	    continue;
 	}
 
@@ -1926,7 +2016,16 @@ void CImage::render () {
             }
             pass->setImageLightTransform (model);
         }
-        pass->render ();
+	bool drewBounded = false;
+
+        if (boundedEffects && this->renderBounded (pass, previousBounded)) {
+	    drewBounded = true;
+	} else {
+            pass->render ();
+        }
+
+	// only a bounded pass leaves the pair holding the same picture
+	previousBounded = drewBounded;
 
 	if (this->m_basePassCacheable && pass == this->m_passes[0]) {
 	    this->m_basePassCached = true;

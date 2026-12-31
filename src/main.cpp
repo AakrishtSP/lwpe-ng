@@ -8,6 +8,7 @@
 #include "WallpaperEngine/Application/PauseSignals.h"
 #include "WallpaperEngine/Application/RuntimeControl.h"
 #include "WallpaperEngine/Application/ShellCompletions.h"
+#include "WallpaperEngine/Render/Shaders/ShaderCache.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "include/cef_app.h"
@@ -143,6 +144,10 @@ int main (int argc, char* argv[]) {
 	    );
 	    return ok ? 0 : 1;
 	}
+
+	WallpaperEngine::Render::Shaders::ShaderCache::get ().setEnabled (
+	    !appContext.settings.general.noShaderCache
+	);
 
 	app = new WallpaperEngine::Application::WallpaperApplication (appContext);
 

@@ -1,8 +1,11 @@
 #include "CPass.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
+#include <memory>
 #include <sstream>
+#include <unordered_map>
 #include <utility>
 
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
@@ -13,6 +16,7 @@
 #include "WallpaperEngine/Render/CObject.h"
 
 #include "WallpaperEngine/Render/CFBO.h"
+#include "WallpaperEngine/Render/CTexture.h"
 #include "WallpaperEngine/Render/Objects/CImage.h"
 
 #include "WallpaperEngine/Render/Shaders/Variables/ShaderVariable.h"
@@ -22,6 +26,7 @@
 #include "WallpaperEngine/Render/Shaders/Variables/ShaderVariableVector3.h"
 #include "WallpaperEngine/Render/Shaders/Variables/ShaderVariableVector4.h"
 
+#include "WallpaperEngine/Data/Utils/Fnv1a.h"
 #include "WallpaperEngine/Logging/Log.h"
 
 using namespace WallpaperEngine;
@@ -44,6 +49,22 @@ std::string textureSizeLabel (const std::shared_ptr<const TextureProvider>& text
     }
 
     return std::to_string (texture->getRealWidth ()) + "x" + std::to_string (texture->getRealHeight ());
+}
+
+bool scannableFormat (const TextureFormat format) {
+    switch (format) {
+	case TextureFormat_ARGB8888:
+	case TextureFormat_RGB888:
+	case TextureFormat_DXT5:
+	case TextureFormat_DXT3:
+	case TextureFormat_DXT1:
+	case TextureFormat_RG88:
+	case TextureFormat_R8:
+	case TextureFormat_BC7:
+	    return true;
+	default:
+	    return false;
+    }
 }
 }
 
@@ -84,24 +105,8 @@ CPass::~CPass () {
     delete this->m_shader;
     this->m_shader = nullptr;
 
-    // destroy shader programs
-    if (glIsProgram (this->m_programID)) {
-	GLint shaderCount = 0;
-	glGetProgramiv (this->m_programID, GL_ATTACHED_SHADERS, &shaderCount);
-
-	if (shaderCount > 0) {
-	    std::vector<GLuint> attachedShaders (shaderCount);
-	    glGetAttachedShaders (this->m_programID, shaderCount, nullptr, attachedShaders.data ());
-
-	    for (GLuint s : attachedShaders) {
-		if (glIsShader (s)) {
-		    glDeleteShader (s);
-		}
-	    }
-	}
-
-	glDeleteProgram (this->m_programID);
-    }
+    // release the shared GL program (deleted when the last pass using it is gone)
+    this->m_program.reset ();
     this->m_programID = 0;
 }
 
@@ -527,7 +532,9 @@ void CPass::setupRenderUniforms () {
 	    continue;
 	}
 
-	if (value->hasUploadedValue && value->uploadedValue.size () == bytes
+	const bool sharedProgram = this->m_program != nullptr && this->m_program.use_count () > 1;
+
+	if (!sharedProgram && value->hasUploadedValue && value->uploadedValue.size () == bytes
 	    && std::memcmp (value->uploadedValue.data (), data, bytes) == 0) {
 	    continue;
 	}
@@ -631,7 +638,7 @@ std::string CPass::wrapZeroTransparentRgbFragment (std::string fragment) {
     return fragment;
 }
 
-void CPass::render () {
+void CPass::render (const std::vector<EffectBounds::Rect>* scissors) {
     // set the VAO for now
     glBindVertexArray (this->m_vao);
 
@@ -683,7 +690,36 @@ void CPass::render () {
     this->setupRenderUniforms ();
     this->setupRenderReferenceUniforms ();
     this->setupRenderAttributes ();
-    this->renderGeometry ();
+
+	const bool timing = debug.passLog;
+	if (timing) {
+	    if (this->m_debugTimer == GL_NONE) {
+		glGenQueries (1, &this->m_debugTimer);
+	    }
+	    glBeginQuery (GL_TIME_ELAPSED, this->m_debugTimer);
+	}
+
+    if (scissors != nullptr) {
+	glEnable (GL_SCISSOR_TEST);
+	for (const auto& rect : *scissors) {
+	    if (rect.width <= 0 || rect.height <= 0) {
+		continue;
+	    }
+	    glScissor (rect.x, rect.y, rect.width, rect.height);
+	    this->renderGeometry ();
+	}
+	glDisable (GL_SCISSOR_TEST);
+    } else {
+	this->renderGeometry ();
+    }
+
+    if (timing) {
+	glEndQuery (GL_TIME_ELAPSED);
+	GLuint64 elapsed = 0;
+	glGetQueryObjectui64v (this->m_debugTimer, GL_QUERY_RESULT, &elapsed);
+	sLog.out ("  pass gpu time: ", static_cast<double> (elapsed) / 1.0e6, " ms");
+    }
+
     this->cleanupRenderSetup ();
 }
 
@@ -694,6 +730,172 @@ const CRenderable& CPass::getRenderable () const { return this->m_renderable; }
 void CPass::setDestination (std::shared_ptr<const CFBO> drawTo) { this->m_drawTo = std::move (drawTo); }
 
 void CPass::setInput (std::shared_ptr<const TextureProvider> input) { this->m_input = std::move (input); }
+
+std::shared_ptr<const TextureProvider> CPass::getInput () const { return this->m_input; }
+
+int CPass::getComboValue (const std::string& name) const {
+    for (const ComboMap* combos : { &this->m_override.combos, &this->m_combos }) {
+	if (const auto it = combos->find (name); it != combos->end ()) {
+	    return it->second;
+	}
+    }
+
+    if (this->m_shader != nullptr) {
+	for (const auto* unit : { &this->m_shader->getFragment (), &this->m_shader->getVertex () }) {
+	    if (const auto it = unit->getDiscoveredCombos ().find (name); it != unit->getDiscoveredCombos ().end ()) {
+		return it->second;
+	    }
+	}
+    }
+
+    return 0;
+}
+
+bool CPass::getMaterialConstantFloat (const std::string& name, float& value) const {
+    for (const auto* constants : { &this->m_override.constants, &this->m_pass.constants }) {
+	const auto it = constants->find (name);
+	if (it == constants->end () || !it->second || !it->second->value) {
+	    continue;
+	}
+	try {
+	    value = it->second->value->getFloat ();
+	    return true;
+	} catch (const std::exception&) {
+	    return false;
+	}
+    }
+    return false;
+}
+
+const EffectBounds::Rule* CPass::regionRule () const {
+    const auto* rule = this->m_boundsRule;
+
+    if (rule == nullptr || this->m_target.has_value () || this->m_previousInput != nullptr
+	|| this->m_drawGeometryCallback != nullptr || this->getBlendingMode () != BlendingMode_Normal) {
+	return nullptr;
+    }
+
+    if (this->getComboValue ("MASK") == 0
+	|| (rule->zeroCombo != nullptr && this->getComboValue (rule->zeroCombo) != 0)) {
+	return nullptr;
+    }
+
+    return rule;
+}
+
+std::shared_ptr<const TextureProvider> CPass::regionMask (const EffectBounds::Rule& rule) const {
+    const auto slot = this->m_textures.find (rule.maskSlot);
+
+    if (slot == this->m_textures.end ()) {
+	return nullptr;
+    }
+
+    std::shared_ptr<const TextureProvider> mask;
+
+    for (auto chain = slot->second; chain != nullptr; chain = chain->next) {
+	if (chain->texture == nullptr) {
+	    return nullptr;
+	}
+
+	if (chain->texture->isReady ()) {
+	    mask = chain->texture;
+	    break;
+	}
+    }
+
+    if (mask == nullptr || mask->isAnimated () || dynamic_cast<const CTexture*> (mask.get ()) == nullptr
+	|| !scannableFormat (mask->getFormat ())) {
+	return nullptr;
+    }
+
+    return mask;
+}
+
+const EffectBounds::TileMap* CPass::scanMaskTexture (const TextureProvider& mask) {
+    const GLuint id = mask.getTextureID (0);
+
+    if (id == GL_NONE) {
+	return nullptr;
+    }
+
+    if (this->m_maskScan.texture == id && this->m_maskScan.version == mask.getContentVersion ()) {
+	return &this->m_maskScan.tiles;
+    }
+
+    if (!GLEW_VERSION_4_5 && !GLEW_ARB_direct_state_access) {
+	return nullptr;
+    }
+
+    GLint width = 0;
+    GLint height = 0;
+    glGetTextureLevelParameteriv (id, 0, GL_TEXTURE_WIDTH, &width);
+    glGetTextureLevelParameteriv (id, 0, GL_TEXTURE_HEIGHT, &height);
+
+    if (width <= 0 || height <= 0) {
+	return nullptr;
+    }
+
+    std::vector<uint8_t> red (static_cast<size_t> (width) * static_cast<size_t> (height));
+    GLint packAlignment = 4;
+    glGetIntegerv (GL_PACK_ALIGNMENT, &packAlignment);
+    glPixelStorei (GL_PACK_ALIGNMENT, 1);
+    glGetTextureImage (id, 0, GL_RED, GL_UNSIGNED_BYTE, static_cast<GLsizei> (red.size ()), red.data ());
+    glPixelStorei (GL_PACK_ALIGNMENT, packAlignment);
+
+    this->m_maskScan
+	= { .texture = id, .version = mask.getContentVersion (), .tiles = EffectBounds::scanMask (red, width, height) };
+
+    return &this->m_maskScan.tiles;
+}
+
+const std::vector<EffectBounds::Rect>* CPass::effectRegions (const glm::ivec2& target) {
+    const auto* rule = this->regionRule ();
+
+    if (rule == nullptr) {
+	return nullptr;
+    }
+
+    const auto mask = this->regionMask (*rule);
+
+    if (mask == nullptr) {
+	return nullptr;
+    }
+
+    float amplitude = 0.0f;
+
+    if (rule->reach == EffectBounds::Reach::ShakeAmplitude) {
+	if (!this->getMaterialConstantFloat ("strength", amplitude)) {
+	    return nullptr;
+	}
+    }
+
+    const auto* tiles = this->scanMaskTexture (*mask);
+
+    if (tiles == nullptr) {
+	return nullptr;
+    }
+
+    const glm::vec2 maskSize { static_cast<float> (mask->getRealWidth ()),
+			       static_cast<float> (mask->getRealHeight ()) };
+    const float reach = EffectBounds::reachOf (rule->reach, amplitude);
+    const GLuint maskId = mask->getTextureID (0);
+
+    if (!this->m_regionCache.has_value () || this->m_regionCache->mask != maskId
+	|| this->m_regionCache->maskVersion != mask->getContentVersion ()
+	|| this->m_regionCache->maskSize != maskSize || std::abs (this->m_regionCache->reach - reach) > 1e-9f
+	|| this->m_regionCache->target != target) {
+	this->m_regionCache = RegionCache {
+	    .mask = maskId,
+	    .maskVersion = mask->getContentVersion (),
+	    .maskSize = maskSize,
+	    .reach = reach,
+	    .target = target,
+	    .rects = EffectBounds::regionsFor (*tiles, maskSize, reach, target),
+	};
+    }
+
+    return &this->m_regionCache->rects;
+}
 
 void CPass::setPreviousInput (std::shared_ptr<const TextureProvider> input) {
     this->m_previousInput = std::move (input);
@@ -777,6 +979,95 @@ GLuint CPass::compileShader (const char* shader, GLuint type) {
     return shaderID;
 }
 
+CPass::SharedProgram::~SharedProgram () {
+    if (this->id != GL_NONE) {
+	glDeleteProgram (this->id);
+    }
+}
+
+std::shared_ptr<CPass::SharedProgram>
+CPass::acquireProgram (const std::string& vertex, const std::string& fragment, const std::string& shaderName) {
+    struct Key {
+	uint64_t vertexHash;
+	uint64_t fragmentHash;
+	size_t vertexSize;
+	size_t fragmentSize;
+
+	bool operator== (const Key& other) const = default;
+    };
+    struct KeyHash {
+	size_t operator() (const Key& key) const noexcept {
+	    uint64_t value = key.vertexHash;
+	    value ^= key.fragmentHash + 0x9e3779b97f4a7c15ull + (value << 6) + (value >> 2);
+	    value ^= static_cast<uint64_t> (key.vertexSize) * 0xbf58476d1ce4e5b9ull;
+	    value ^= static_cast<uint64_t> (key.fragmentSize);
+	    return static_cast<size_t> (value ^ (value >> 32));
+	}
+    };
+
+    static std::unordered_map<Key, std::weak_ptr<SharedProgram>, KeyHash> cache;
+
+    const Key key { fnv1a (vertex), fnv1a (fragment), vertex.size (), fragment.size () };
+
+    if (const auto it = cache.find (key); it != cache.end ()) {
+	if (const auto existing = it->second.lock ()) {
+	    return existing;
+	}
+    }
+
+    const GLuint vertexShaderID = compileShader (vertex.c_str (), GL_VERTEX_SHADER);
+    const GLuint fragmentShaderID = compileShader (fragment.c_str (), GL_FRAGMENT_SHADER);
+    const GLuint programID = glCreateProgram ();
+
+    glAttachShader (programID, vertexShaderID);
+    glAttachShader (programID, fragmentShaderID);
+    glLinkProgram (programID);
+
+    GLint result = GL_FALSE;
+    int infoLogLength = 0;
+    glGetProgramiv (programID, GL_LINK_STATUS, &result);
+    glGetProgramiv (programID, GL_INFO_LOG_LENGTH, &infoLogLength);
+
+    if (infoLogLength > 0) {
+	const auto logBuffer = new char[infoLogLength + 1];
+	memset (logBuffer, 0, infoLogLength + 1);
+	glGetProgramInfoLog (programID, infoLogLength, nullptr, logBuffer);
+	const std::string message = logBuffer;
+	delete[] logBuffer;
+	if (result == GL_FALSE) {
+	    sLog.exception (message);
+	}
+	sLog.error (message);
+    }
+
+#if !NDEBUG
+    glObjectLabel (GL_PROGRAM, programID, -1, shaderName.c_str ());
+    glObjectLabel (GL_SHADER, vertexShaderID, -1, (shaderName + ".vert").c_str ());
+    glObjectLabel (GL_SHADER, fragmentShaderID, -1, (shaderName + ".frag").c_str ());
+#endif /* DEBUG */
+
+    glDetachShader (programID, vertexShaderID);
+    glDetachShader (programID, fragmentShaderID);
+    glDeleteShader (vertexShaderID);
+    glDeleteShader (fragmentShaderID);
+
+    auto program = std::make_shared<SharedProgram> ();
+    program->id = programID;
+    cache.insert_or_assign (key, program);
+
+    if (cache.size () > 256) {
+	for (auto it = cache.begin (); it != cache.end ();) {
+	    if (it->second.expired ()) {
+		it = cache.erase (it);
+	    } else {
+		++it;
+	    }
+	}
+    }
+
+    return program;
+}
+
 void CPass::setupShaders () {
     // ensure the constants are defined
     const auto texture0 = this->m_renderable.getTexture ();
@@ -810,58 +1101,20 @@ void CPass::setupShaders () {
 	this->m_override.textures, this->m_override.constants
     );
 
+    if (this->getContext ().getApp ().getContext ().settings.general.effectBounds) {
+	this->m_boundsRule = EffectBounds::findRule (
+	    this->m_shader->getVertex ().getFileDigest (), this->m_shader->getFragment ().getFileDigest ()
+	);
+    }
+
     auto [vertex, fragment]
 	= Shaders::GLSLContext::get ().toGlsl (this->m_shader->vertex (), this->m_shader->fragment ());
     if (this->m_zeroTransparentRgb) {
 	fragment = wrapZeroTransparentRgbFragment (std::move (fragment));
     }
-    // compile the shaders
-    const GLuint vertexShaderID = compileShader (vertex.c_str (), GL_VERTEX_SHADER);
-    const GLuint fragmentShaderID = compileShader (fragment.c_str (), GL_FRAGMENT_SHADER);
-    // create the final program
-    this->m_programID = glCreateProgram ();
-    // link the shaders together
-    glAttachShader (this->m_programID, vertexShaderID);
-    glAttachShader (this->m_programID, fragmentShaderID);
-    glLinkProgram (this->m_programID);
-    // check that the shader was properly linked
-    GLint result = GL_FALSE;
-    int infoLogLength = 0;
 
-    glGetProgramiv (this->m_programID, GL_LINK_STATUS, &result);
-    glGetProgramiv (this->m_programID, GL_INFO_LOG_LENGTH, &infoLogLength);
-
-    if (infoLogLength > 0) {
-	const auto logBuffer = new char[infoLogLength + 1];
-	// ensure logBuffer ends with a \0
-	memset (logBuffer, 0, infoLogLength + 1);
-	// get information about the error
-	glGetProgramInfoLog (this->m_programID, infoLogLength, nullptr, logBuffer);
-	// throw an exception about the issue
-	const std::string message = logBuffer;
-	// free the buffer
-	delete[] logBuffer;
-	if (result == GL_FALSE) {
-	    // shader compilation failed completely, throw an exception
-	    sLog.exception (message);
-	} else {
-	    // some warning was emitted, log the error and keep chuging along
-	    sLog.error (message);
-	}
-    }
-
-#if !NDEBUG
-    glObjectLabel (GL_PROGRAM, this->m_programID, -1, shaderName.c_str ());
-    glObjectLabel (GL_SHADER, vertexShaderID, -1, (shaderName + ".vert").c_str ());
-    glObjectLabel (GL_SHADER, fragmentShaderID, -1, (shaderName + ".frag").c_str ());
-#endif /* DEBUG */
-
-    // after being liked shaders can be dettached and deleted
-    glDetachShader (this->m_programID, vertexShaderID);
-    glDetachShader (this->m_programID, fragmentShaderID);
-
-    glDeleteShader (vertexShaderID);
-    glDeleteShader (fragmentShaderID);
+    this->m_program = acquireProgram (vertex, fragment, shaderName);
+    this->m_programID = this->m_program->id;
 
     // first setup the default values, these will be overwritten by future values
     this->setupShaderVariables ();

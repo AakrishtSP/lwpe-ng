@@ -1,4 +1,5 @@
 #include "WaylandOutputViewport.h"
+#include "CursorSize.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WaylandOutputSelection.h"
 #include <algorithm>
@@ -284,7 +285,7 @@ void WaylandOutputViewport::setupLS () {
 	return;
     }
 
-    static const auto XCURSORSIZE = getenv ("XCURSOR_SIZE") ? std::stoi (getenv ("XCURSOR_SIZE")) : 24;
+    static const auto XCURSORSIZE = parseCursorSize (getenv ("XCURSOR_SIZE"));
     cursorTheme
 	= wl_cursor_theme_load (getenv ("XCURSOR_THEME"), XCURSORSIZE * scale, m_driver->getWaylandContext ()->shm);
 

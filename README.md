@@ -252,8 +252,12 @@ If you're one of those developers, feel free to open an issue to get your projec
 | `--screenshot-delay <frames>` | Minimum frames to wait before capturing; video wallpapers also wait for their first decoded frame |
 | `--list-properties` | Show customizable properties of a wallpaper |
 | `--set-property name=value` | Override a specific property |
+| `--disable-particles` | Disable particles for the backgrounds |
+| `--disable-godrays` | Disable god-ray / light-ray effects |
 | `--disable-mouse` | Disable mouse interaction |
 | `--disable-parallax` | Disable parallax effect on backgrounds that support it |
+| `--effect-bounds` | Draw known mask-preserving effect passes only where their opacity mask is not empty |
+| `--no-shader-cache` | Skip the on-disk translated shader cache |
 | `--no-fullscreen-pause` | Prevent pausing while fullscreen apps are running |
 | `--fullscreen-pause-only-active` | Wayland only: pause only when a fullscreen window is active |
 | `--fullscreen-pause-any-window` | Wayland only: pause while a window is active (focused), not just fullscreen ones — for tiling compositors (Hyprland, niri) where the workspace's window covers the wallpaper; an empty workspace has no active window so the wallpaper resumes |
@@ -346,6 +350,28 @@ Don't send the signals until the wallpaper has started: they're handled from ver
 Signal the process you started rather than using `pkill`: web wallpapers start Chromium helper processes from the same binary, and those shouldn't get these signals.
 
 Prefer this to `SIGSTOP`/`SIGCONT`. A stopped process can't service its audio streams, which can leave PipeWire waiting on it, and a video's audio clock keeps running on the sound server, so the video fast-forwards to catch up once it's continued.
+
+### Idle / lock pause with hypridle
+
+`hypridle` can send those signals when the session idles or locks, without any engine code:
+
+```ini
+# ~/.config/hypr/hypridle.conf
+general {
+    lock_cmd = kill -USR1 $(pidof linux-wallpaperengine)
+    unlock_cmd = kill -USR2 $(pidof linux-wallpaperengine)
+    before_sleep_cmd = kill -USR1 $(pidof linux-wallpaperengine)
+    after_sleep_cmd = kill -USR2 $(pidof linux-wallpaperengine)
+}
+
+listener {
+    timeout = 300
+    on-timeout = kill -USR1 $(pidof linux-wallpaperengine)
+    on-resume = kill -USR2 $(pidof linux-wallpaperengine)
+}
+```
+
+`pidof` signals every engine instance; if you run several, start each with a distinct `--control-file` and script the signal to the pid you started. `kill -USR1` only pauses, it does not stop the process.
 
 ## Examples
 

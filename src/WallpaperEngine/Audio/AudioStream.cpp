@@ -1,4 +1,5 @@
 #include "AudioStream.h"
+#include "AudioSeek.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include <cassert>
 #include <cmath>
@@ -106,7 +107,7 @@ int64_t audio_seek_data_callback (void* streamarg, int64_t offset, int whence) {
 	return end;
     }
 
-    switch (whence) {
+    switch (normalizeSeekWhence (whence)) {
 	case SEEK_CUR:
 	    stream->getBuffer ()->seekg (offset, std::ios_base::cur);
 	    break;

@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "GLSLContext.h"
@@ -61,6 +63,9 @@ public:
      * @return Other combos detected by this shader unit during the preprocess
      */
     [[nodiscard]] const ComboMap& getDiscoveredCombos () const;
+
+    /** Stable FNV-1a digest of the original shader source, used to identify built-in effect shaders. */
+    [[nodiscard]] uint64_t getFileDigest () const;
 
 protected:
     /**
@@ -186,5 +191,6 @@ private:
      * The container to source files from
      */
     const AssetLocator& m_assetLocator;
+    mutable std::optional<uint64_t> m_fileDigest;
 };
 }

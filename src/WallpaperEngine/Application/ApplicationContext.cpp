@@ -642,6 +642,11 @@ void ApplicationContext::loadSettingsFromArgv () {
 	.choices ("auto", "nvdec-copy", "vaapi", "vaapi-copy", "no")
 	.store_into (this->settings.render.hwdec);
 
+    performanceGroup.add_argument ("--no-shader-cache")
+	.help ("Do not read or write the on-disk translated shader cache")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.general.noShaderCache = true; });
+
     performanceGroup.add_argument ("--no-fullscreen-pause")
 	.help ("Prevents the background pausing when an app is fullscreen")
 	.flag ()
@@ -776,6 +781,11 @@ void ApplicationContext::loadSettingsFromArgv () {
 	.help ("Disables god-ray / light-ray effects")
 	.flag ()
 	.action ([this] (const std::string& value) -> void { this->settings.general.disableGodrays = true; });
+
+    configurationGroup.add_argument ("--effect-bounds")
+	.help ("Draws known mask-preserving effect passes only over their non-empty mask regions")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.general.effectBounds = true; });
 
     configurationGroup.add_argument ("--disable-mouse")
 	.help ("Disables mouse interaction with the backgrounds")

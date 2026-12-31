@@ -54,6 +54,7 @@ public:
      * @param asInput The last texture used as output (if needed)
      */
     void pinpongFramebuffer (std::shared_ptr<const CFBO>* drawTo, std::shared_ptr<const TextureProvider>* asInput);
+    bool renderBounded (Effects::CPass* pass, bool buffersEqual);
 
 protected:
     void setupPasses ();

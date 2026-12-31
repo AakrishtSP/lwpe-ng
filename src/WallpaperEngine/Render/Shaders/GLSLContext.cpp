@@ -1,4 +1,5 @@
 #include "GLSLContext.h"
+#include "ShaderCache.h"
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <cassert>
@@ -332,6 +333,16 @@ GLSLContext& GLSLContext::get () {
 }
 
 std::pair<std::string, std::string> GLSLContext::toGlsl (const std::string& vertex, const std::string& fragment) {
+    std::string cacheKey;
+    cacheKey.reserve (vertex.size () + 1 + fragment.size ());
+    cacheKey += vertex;
+    cacheKey.push_back ('\0');
+    cacheKey += fragment;
+
+    if (const auto cached = ShaderCache::get ().loadTranslation (cacheKey); cached.has_value ()) {
+	return { cached->vertex, cached->fragment };
+    }
+
     // the shaders must outlive the program that links them
     const auto vertexShader = parseStage (EShLangVertex, vertex, BuiltInResource);
     if (vertexShader == nullptr) {
@@ -378,7 +389,15 @@ std::pair<std::string, std::string> GLSLContext::toGlsl (const std::string& vert
 	return result;
     };
 
-    return { vertexCompiler.compile () + commented (vertex), fragmentCompiler.compile () + commented (fragment) };
+    const auto result = std::pair<std::string, std::string> {
+	vertexCompiler.compile () + commented (vertex), fragmentCompiler.compile () + commented (fragment)
+    };
+
+    if (!result.first.empty () && !result.second.empty ()) {
+	ShaderCache::get ().storeTranslation (cacheKey, { result.first, result.second });
+    }
+
+    return result;
 }
 
 std::unique_ptr<GLSLContext> GLSLContext::sInstance = nullptr;

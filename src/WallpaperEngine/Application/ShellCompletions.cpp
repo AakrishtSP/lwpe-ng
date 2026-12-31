@@ -106,6 +106,8 @@ std::string engineFish (const std::string& command) {
 	{ "--disable-weather", "Disable rain/snow particles" },
 	{ "--disable-ambient-particles", "Disable dust/embers/stars/light-shaft particles" },
 	{ "--disable-godrays", "Disable god-ray / light-ray effects" },
+	{ "--effect-bounds", "Only draw known masked effects where their mask is non-empty" },
+	{ "--no-shader-cache", "Skip the on-disk translated shader cache" },
 	{ "--disable-mouse", "Disable mouse interaction" },
 	{ "--disable-parallax", "Disable parallax" },
 	{ "--list-properties", "List scene properties" },
@@ -141,7 +143,7 @@ std::string WallpaperEngine::Application::ShellCompletions::generateEngine (cons
 	  "--fullscreen-pause-any-window --fullscreen-pause-tiled-only --fullscreen-pause-ignore-appid "
 	  "--volume --silent --noautomute --no-audio-processing --playback-mode --shuffle --loop "
 	  "--screenshot --screenshot-delay --assets-dir --disable-particles --disable-smoke --disable-weather "
-	  "--disable-ambient-particles --disable-godrays --disable-mouse --disable-parallax "
+	  "--disable-ambient-particles --disable-godrays --effect-bounds --no-shader-cache --disable-mouse --disable-parallax "
 	  "--list-properties --set-property --dump-structure --render-debug --config --no-config "
 	  "--control-socket --completions";
     if (shell == "bash") {
@@ -221,6 +223,8 @@ std::string WallpaperEngine::Application::ShellCompletions::generateEngine (cons
 	       "        '--disable-weather[Disable rain/snow particles]' \\\n"
 	       "        '--disable-ambient-particles[Disable dust/embers/stars/light-shaft particles]' \\\n"
 	       "        '--disable-godrays[Disable god-ray / light-ray effects]' \\\n"
+	       "        '--effect-bounds[Only draw known masked effects where their mask is non-empty]' \\\n"
+	       "        '--no-shader-cache[Skip the on-disk translated shader cache]' \\\n"
 	       "        '--disable-mouse[Disable mouse interaction]' \\\n"
 	       "        '--disable-parallax[Disable parallax]' \\\n"
 	       "        '--list-properties[List scene properties]' \\\n"
