@@ -478,7 +478,28 @@ linux-wallpaperengine --set-property bloom=1 2370927443
 
 ## Benchmarks
 
-On an AMD Radeon 780M iGPU at 2560×1600 @ 165 Hz (Hyprland, SDR), the heavy 4K audio-reactive Workshop scene [Elaina (3470764447)](https://steamcommunity.com/sharedfiles/filedetails/?id=3470764447) runs at:
+### All wallpapers: AMD iGPU vs NVIDIA dGPU (uncapped)
+
+Current `main` (`7e0a783`, r862) on **all 13 installed Workshop wallpapers**, uncapped: headless Hyprland output at 2560×1600 @ 2000 Hz, `--fps 4000` (no `--fps 144` limit), 3 s warmup + 8 s measured:
+
+<p align="center"><img src="benchmarks/graphs/averages.svg" alt="Mean max, mean and mean 1% low FPS across 13 wallpapers, uncapped: AMD iGPU vs NVIDIA dGPU" width="100%"></p>
+
+| Metric (13 wallpapers, uncapped) | AMD Radeon 780M iGPU | NVIDIA RTX 5060 Laptop dGPU |
+|---|---:|---:|
+| Mean max FPS (1 s) | 205.4 | **343.6** |
+| Mean FPS | 200.4 | **338.3** |
+| Mean 1% low FPS | 123.2 | **211.8** |
+
+- NVIDIA wins 12 of 13 scenes (1.28×–4.01× mean FPS); the iGPU wins only the cheap 2K Hollow Knight scene (626.5 vs 457.4 fps) because dGPU presentation goes through the AMD-driven compositor.
+- Low-FPS scenes are effect-chain/GPU-bound (`3521337568` 52.8 fps, `3636445841` 67.6, `3533908186` 70.6) or godray-heavy (`3114170890` 85.2). `--disable-godrays` lifts `3114170890` to 114.7 fps on iGPU / 342.2 on dGPU, `3659877246` from 143.7 to 162.1, and barely moves `3636445841` (67.6→69.5, godrays are only 5% of its passes).
+- The dGPU is forced with `__NV_PRIME_RENDER_OFFLOAD=1` and NVIDIA's EGL vendor; default playback stays on the AMD iGPU and does not wake the dGPU. Exact NVIDIA launch command and render-node/decoder verification are in [the benchmark notes](benchmarks/README.md#how-the-nvidia-run-was-actually-launched-and-verified).
+- On the physical 165 Hz `eDP-1` panel, Wayland `wl_surface_frame` callbacks cap the engine at 165 fps (`--fps` only sleeps below refresh, it cannot exceed callbacks); games show >165 FPS because their counters track rendered/submitted frames and they often present uncapped, while the panel still displays at most 165 updates/s. Headless at 2000 Hz is used only to expose the engine's uncapped GPU limit and is still AMD-composited, so the NVIDIA numbers include the PRIME presentation hop.
+
+Per-wallpaper max/mean/1% low, explanations for every low-FPS scene, the godrays on/off graph, NVIDIA support notes and [raw CSV](benchmarks/results-all-gpus.csv) are in [benchmarks/README.md](benchmarks/README.md#all-wallpapers-amd-igpu-vs-nvidia-dgpu-uncapped).
+
+### Single heavy scene (fork vs upstream, r831)
+
+Historical comparison at revision `077d011` (r831) on the 4K audio-reactive Workshop scene [Elaina (3470764447)](https://steamcommunity.com/sharedfiles/filedetails/?id=3470764447):
 
 | Build | Avg FPS | 1% low FPS | Engine GPU | Engine CPU |
 |---|---:|---:|---:|---:|
@@ -486,7 +507,7 @@ On an AMD Radeon 780M iGPU at 2560×1600 @ 165 Hz (Hyprland, SDR), the heavy 4K 
 | Previous fork `78d2a69` (r830) | 51.2 | 30.5 | 6.9 ms | 784.6% |
 | **Current `077d011` (r831)** | **164.6** | **114.6** | **4.2 ms** | **21.2%** |
 
-iGPU-only runs with `CUDA_VISIBLE_DEVICES=` so older builds cannot fall back to the NVIDIA dGPU. See [benchmarks/README.md](benchmarks/README.md) for the wallpaper details, methodology, default (out-of-the-box) results and raw CSVs.
+iGPU-only runs with `CUDA_VISIBLE_DEVICES=` so older builds cannot fall back to the NVIDIA dGPU. See [benchmarks/README.md](benchmarks/README.md#single-heavy-scene-upstream-vs-fork-r831) for the wallpaper details, methodology, default (out-of-the-box) results and raw CSVs.
 
 ## Common issues
 
@@ -505,6 +526,8 @@ Some users have had issues with GLFW initialization and other OpenGL errors. The
 ```bash
 __GL_THREADED_OPTIMIZATIONS=0 linux-wallpaperengine
 ```
+
+On hybrid laptops the engine renders on the AMD iGPU by default and does not wake the NVIDIA dGPU. It can be forced onto the NVIDIA GPU with `__NV_PRIME_RENDER_OFFLOAD=1` and `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json`; libmpv then auto-selects zero-copy `nvdec`. Uncapped, it is faster than the iGPU on 12 of 13 benchmarked wallpapers (mean 338.3 vs 200.4 fps; mean 1% low 211.8 vs 123.2). `--disable-godrays` skips god-ray passes for extra speed on godray-heavy scenes (e.g. `3114170890`: 85.2→114.7 fps on iGPU, 285.4→342.2 on dGPU); see [NVIDIA support notes](benchmarks/README.md#nvidia-support-notes) and the [benchmarks](benchmarks/README.md).
 
 We'll be looking at improving this in the future, but for now it can be a useful workaround.
 
