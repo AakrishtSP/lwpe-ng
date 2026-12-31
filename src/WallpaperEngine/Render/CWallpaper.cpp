@@ -7,6 +7,7 @@
 #include "WallpaperEngine/Assets/AssetLoadException.h"
 #include "WallpaperEngine/Data/Model/Project.h"
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
+#include "WallpaperEngine/Render/OutputBlit.h"
 #include "WallpaperEngine/Render/VisualEffects.h"
 
 #include <cmath>
@@ -473,9 +474,11 @@ void CWallpaper::render (
     glViewport (drawViewport.x, drawViewport.y, drawViewport.z, drawViewport.w);
 
     // Straight fullscreen copy: a framebuffer blit avoids a shader pass over every pixel
+    GLint drawSampleBuffers = 0;
+    glGetIntegerv (GL_SAMPLE_BUFFERS, &drawSampleBuffers);
     const bool fullTextureCopy = !this->m_spanInfo.has_value () && drawViewport == viewport && !postProcess
-	&& !renderSettings.flipX && !renderSettings.flipY && ustart == 0.0f && uend == 1.0f
-	&& ((vstart == 0.0f && vend == 1.0f) || (vstart == 1.0f && vend == 0.0f));
+	&& !renderSettings.flipX && !renderSettings.flipY
+	&& outputBlitSafe (drawSampleBuffers, ustart, uend, vstart, vend);
     if (fullTextureCopy && this->m_sceneFBO != nullptr) {
 	const GLint sw = static_cast<GLint> (this->m_sceneFBO->getRealWidth ());
 	const GLint sh = static_cast<GLint> (this->m_sceneFBO->getRealHeight ());
@@ -486,7 +489,8 @@ void CWallpaper::render (
 	glBindFramebuffer (GL_DRAW_FRAMEBUFFER, this->m_destFramebuffer);
 	glBlitFramebuffer (
 	    0, flipY ? sh : 0, sw, flipY ? 0 : sh, drawViewport.x, drawViewport.y, drawViewport.x + drawViewport.z,
-	    drawViewport.y + drawViewport.w, GL_COLOR_BUFFER_BIT, GL_NEAREST
+	    drawViewport.y + drawViewport.w, GL_COLOR_BUFFER_BIT,
+	    outputBlitFilter ({ sw, sh }, { drawViewport.z, drawViewport.w })
 	);
 	glBindFramebuffer (GL_FRAMEBUFFER, this->m_destFramebuffer);
 #if !NDEBUG
