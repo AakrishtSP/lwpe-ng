@@ -23,7 +23,8 @@ harness, 3 runs per configuration with medians and spreads.
 | Built-in effect pass fusion | done | Implemented (`fd2e3cf`, verified digests incl. scene.pkg variants, `--no-effect-fusion` switch, final screen pass excluded). Fuses 8 internal chains on `3636445841`, removing 14 passes/frame. 3-run medians: GPU **12.72 -> 8.71 ms (-31.5%)**, FPS **68.92 -> 98.64 (+43.1%)**, 1% low **52.48 -> 74.55**; spreads do not overlap. Pixels: time 0 max 0; fixed times 1.7/2.9/4.3/5.6 s max 2/6/3/3 (8-bit intermediate quantization, >2 fraction <=0.0052%). |
 | Pooled layer buffers | deferred | Profile shows fill-rate/effect passes and base-image sampling dominate; no measured FBO-allocation payoff. Revisit as a memory/RSS pass, not the next performance step. |
 | Godray fast path | deferred | Unmeasured; godrays are ~0.31 ms/frame (2.4%) on `3636445841`. Needs its own measurement on `3114170890`/`3659877246` before work. |
-| Blur/glow/contrast chain collapse | next | `localcontrast` ~1.32 ms/frame on `3636445841`; `shine` ~2.1 ms/frame on `3521337568`. Next measured target after fusion; no target promised. |
+| Blur/glow/contrast chain collapse | rejected | Cross-resolution collapse of `localcontrast` (1/4-res blur + full-res combine) or `shine` (1/2-res ray/blur + full-res combine) multiplies blur taps at full resolution (13x at 4x or 2x pixels), so it would be slower; KDE has no prior art. |
+| Static `localcontrast` cache | done | `ce8f0cf`: skips the 4-pass built-in localcontrast chain on static cached layers (objects 645/655/662/669); 16 passes/frame removed after frame 0 (28 -> 12 localcontrast passes), pixel diff max 0. 3-run medians: GPU **8.73 -> 8.32 ms (-4.7%)**, FPS **97.75 -> 102.63 (+5.0%)**, 1% low **74.58 -> 77.80**; `--no-static-effect-cache` restores old path. |
 | Video/async I/O and Vulkan | deferred | No new measurement; keep existing zero-copy paths and revisit only if GL CPU overhead remains a proven bottleneck after the above. |
 
 ## Measured results
@@ -135,20 +136,28 @@ stay separate). 8 chains fused per frame (objects 25, 29, 33, 51, 85, 116, 215,
 pixels <=0.0052%), within tolerance. The fused shader clamps after each stage
 to match intermediate RGBA8 FBOs.
 
+### Static localcontrast cache (`3636445841`)
+
+Objects 645/655/662/669 render the same static `localcontrast` result every
+frame after the base pass cache starts skipping their static base pass.
+`ce8f0cf` caches those four wipes when the built-in 4-pass digest chain,
+effect-local binds, static constants and safe destinations all match;
+`--no-static-effect-cache` disables it. Fixed-time pixels (1.7 s, 2.9 s) are
+max diff 0. 3 runs each, medians (spread): `--no-static-effect-cache` GPU
+**8.73 ms (8.70..8.76)**, FPS **97.75 (97.51..98.16)**, 1% low **74.58
+(74.02..75.30)**; cached GPU **8.32 ms (8.30..8.34)**, FPS **102.63
+(101.97..103.00)**, 1% low **77.80 (75.23..80.22)** — GPU -4.7%, FPS +5.0%.
+
 ## Remaining plan (ordered by measured payoff)
 
-1. **Collapse measured hot built-in chains** (next): `localcontrast`
-   (~1.32 ms/frame on `3636445841`) and `shine` blur/combine groups
-   (~2.1 ms/frame on `3521337568`), reusing / shrinking intermediate targets and
-   reducing pass count; measure before/after with the same 3-run harness.
-2. **Decide EffectBounds disposition:** recommend removing it (and the opt-in
+1. **Decide EffectBounds disposition:** recommend removing it (and the opt-in
    flag) because no measured scene or KDE baseline benefits; keep only if a
    future scene shows sparse masks where off/on clears noise. Removal awaits
    user approval.
-3. **Deferred, only with new measurements:** pooled layer buffers (memory/RSS
-   pass), godray fast path (first measure `3114170890`/`3659877246`), video /
-   async shader compile work, and optional Vulkan backend after GL CPU overhead
-   is proven to dominate.
+2. **Re-measure deferred items before starting them:** pooled layer buffers
+   (memory/RSS pass), godray fast path (measure `3114170890`/`3659877246`
+   first), video/async shader compile work, and optional Vulkan backend only
+   after GL CPU overhead is proven to dominate (current CPU ~14%, GPU-bound).
 
 Cross-cutting risks: custom Workshop shaders can animate constants/order and
 must never be fused or bounded; GL state changes need pixel/golden checks
