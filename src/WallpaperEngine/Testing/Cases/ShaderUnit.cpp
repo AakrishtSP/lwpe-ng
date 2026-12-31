@@ -42,6 +42,21 @@ void main() {
     CHECK_FALSE (result.second.empty ());
 }
 
+TEST_CASE ("Patched shader compiler promotes mismatched varying widths") {
+    const std::string vertex = "#version 330\n"
+			       "out vec2 v_TexCoord;\n"
+			       "void main() { v_TexCoord = vec2(0.5); gl_Position = vec4(0.0); }\n";
+    const std::string fragment = "#version 330\n"
+				 "in vec4 v_TexCoord;\n"
+				 "out vec4 color;\n"
+				 "void main() { color = v_TexCoord; }\n";
+
+    const auto [glslVertex, glslFragment] = GLSLContext::get ().toGlsl (vertex, fragment);
+
+    REQUIRE_FALSE (glslVertex.empty ());
+    REQUIRE_FALSE (glslFragment.empty ());
+}
+
 TEST_CASE ("Fragment shaders that write to a varying copy the input into a local first") {
     auto files = std::make_unique<WallpaperEngine::FileSystem::Container> ();
     const AssetLocator assets (std::move (files));

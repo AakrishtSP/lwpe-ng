@@ -163,46 +163,71 @@ set(CMAKE_INSTALL_RPATH_USE_LINK_PATH FALSE)
 
 add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
 
-# WallpaperEngine's glslang/SPIRV-Cross forks carry shader leniency patches that stock
-# packages do not have, so always use the project forks (local checkout if present,
-# otherwise fetch the pinned revisions).
-set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
-set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
-set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/External/glslang-WallpaperEngine/CMakeLists.txt")
-    add_subdirectory(src/External/glslang-WallpaperEngine glslang)
-    set(LWPE_GLSLANG_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src/External/glslang-WallpaperEngine")
-else()
-    FetchContent_Declare(glslang_wallpaperengine
-        GIT_REPOSITORY https://github.com/Almamu/glslang-WallpaperEngine.git
-        GIT_TAG b775500a153f5ceb0e4b6f366b79c4c57521bb62)
-    FetchContent_MakeAvailable(glslang_wallpaperengine)
-    set(LWPE_GLSLANG_INCLUDE_DIRS "${glslang_wallpaperengine_SOURCE_DIR}")
+# Wallpaper Engine shaders rely on loose HLSL-style GLSL. Use a thin patch set on
+# current upstream glslang/SPIRV-Cross instead of the old forks: prefer the
+# separately packaged static libraries when installed, otherwise fetch the pinned
+# upstream tags and apply patches/.
+set(LWPE_GLSLANG_ROOT "/opt/glslang-lwpe" CACHE PATH "Prefix of the patched glslang package")
+set(LWPE_SPIRV_CROSS_ROOT "/opt/spirv-cross-lwpe" CACHE PATH "Prefix of the patched SPIRV-Cross package")
+set(LWPE_USE_PACKAGED_SHADER_DEPS OFF)
+set(LWPE_SHADER_DEP_TARGETS)
+if(LWPE_USE_SYSTEM_DEPS
+   AND EXISTS "${LWPE_GLSLANG_ROOT}/lib/cmake/glslang/glslang-config.cmake"
+   AND EXISTS "${LWPE_SPIRV_CROSS_ROOT}/share/spirv_cross_core/cmake/spirv_cross_coreConfig.cmake"
+   AND EXISTS "${LWPE_SPIRV_CROSS_ROOT}/share/spirv_cross_glsl/cmake/spirv_cross_glslConfig.cmake")
+    find_package(glslang CONFIG QUIET PATHS "${LWPE_GLSLANG_ROOT}/lib/cmake/glslang" NO_DEFAULT_PATH)
+    find_package(spirv_cross_core CONFIG QUIET PATHS "${LWPE_SPIRV_CROSS_ROOT}/share/spirv_cross_core/cmake" NO_DEFAULT_PATH)
+    find_package(spirv_cross_glsl CONFIG QUIET PATHS "${LWPE_SPIRV_CROSS_ROOT}/share/spirv_cross_glsl/cmake" NO_DEFAULT_PATH)
+    if(TARGET glslang::glslang AND TARGET spirv-cross-core AND TARGET spirv-cross-glsl)
+        set(LWPE_USE_PACKAGED_SHADER_DEPS ON)
+    endif()
 endif()
-set(LWPE_GLSLANG_LIBS glslang)
 
-set(SPIRV_CROSS_STATIC ON CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_SHARED OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_CLI OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_GLSL ON CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_HLSL OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_MSL OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_CPP OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_REFLECT OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_C_API OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_UTIL OFF CACHE BOOL "" FORCE)
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/External/SPIRV-Cross-WallpaperEngine/CMakeLists.txt")
-    add_subdirectory(src/External/SPIRV-Cross-WallpaperEngine spirv-cross)
-    set(LWPE_SPIRV_CROSS_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src/External/SPIRV-Cross-WallpaperEngine")
+if(LWPE_USE_PACKAGED_SHADER_DEPS)
+    message(STATUS "Using installed patched glslang/SPIRV-Cross")
+    set(LWPE_GLSLANG_INCLUDE_DIRS "${LWPE_GLSLANG_ROOT}/include" "${LWPE_GLSLANG_ROOT}/include/glslang")
+    set(LWPE_GLSLANG_LIBS glslang::glslang)
+    set(LWPE_SPIRV_CROSS_INCLUDE_DIRS "${LWPE_SPIRV_CROSS_ROOT}/include/spirv_cross")
+    set(LWPE_SPIRV_CROSS_LIBS spirv-cross-core spirv-cross-glsl)
 else()
-    FetchContent_Declare(spirv_cross_wallpaperengine
-        GIT_REPOSITORY https://github.com/Almamu/SPIRV-Cross-WallpaperEngine.git
-        GIT_TAG ad4d02220b01c1800e5a4e6671d6d8ca8ab07783)
-    FetchContent_MakeAvailable(spirv_cross_wallpaperengine)
-    set(LWPE_SPIRV_CROSS_INCLUDE_DIRS "${spirv_cross_wallpaperengine_SOURCE_DIR}")
+    message(STATUS "Fetching patched upstream glslang/SPIRV-Cross")
+    set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
+    set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
+    set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
+    set(LWPE_FETCH_TIMESTAMP)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+        set(LWPE_FETCH_TIMESTAMP DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    endif()
+    FetchContent_Declare(glslang_lwpe
+        URL https://github.com/KhronosGroup/glslang/archive/refs/tags/vulkan-sdk-1.4.370.0.tar.gz
+        URL_HASH SHA256=c0e4fff6c3399ef024b01c26153763e31ac82306709c5fb02da43f37407d1e4c
+        PATCH_COMMAND patch -p1 --batch --forward -i "${CMAKE_CURRENT_SOURCE_DIR}/patches/glslang-lwpe.patch"
+        ${LWPE_FETCH_TIMESTAMP})
+    FetchContent_MakeAvailable(glslang_lwpe)
+    set(LWPE_GLSLANG_INCLUDE_DIRS "${glslang_lwpe_SOURCE_DIR}")
+    set(LWPE_GLSLANG_LIBS glslang)
+
+    set(SPIRV_CROSS_STATIC ON CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_SHARED OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_CLI OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_GLSL ON CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_MSL OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_CPP OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_REFLECT OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_C_API OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_UTIL OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(spirv_cross_lwpe
+        URL https://github.com/KhronosGroup/SPIRV-Cross/archive/refs/tags/vulkan-sdk-1.4.370.0.tar.gz
+        URL_HASH SHA256=b18cbcbc564ba21853e2d77956de949157cf70cf50928a7f97a5287e70494093
+        PATCH_COMMAND patch -p1 --batch --forward -i "${CMAKE_CURRENT_SOURCE_DIR}/patches/spirv-cross-lwpe.patch"
+        ${LWPE_FETCH_TIMESTAMP})
+    FetchContent_MakeAvailable(spirv_cross_lwpe)
+    set(LWPE_SPIRV_CROSS_INCLUDE_DIRS "${spirv_cross_lwpe_SOURCE_DIR}")
+    set(LWPE_SPIRV_CROSS_LIBS spirv-cross-core spirv-cross-glsl)
+    set(LWPE_SHADER_DEP_TARGETS glslang spirv-cross-core spirv-cross-glsl)
 endif()
-set(LWPE_SPIRV_CROSS_LIBS spirv-cross-core spirv-cross-glsl)
 
 # Small dependencies: prefer system packages, otherwise fetch the pinned revision.
 if(LWPE_USE_SYSTEM_DEPS)
@@ -894,7 +919,7 @@ file(REMOVE "${CEF_BINARY_DIR}/libvulkan.so.1")
 set_target_properties(linux-wallpaperengine-lib PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${TARGET_OUTPUT_DIRECTORY})
 
-add_dependencies(linux-wallpaperengine-lib libcef_dll_wrapper glslang spirv-cross-core spirv-cross-glsl)
+add_dependencies(linux-wallpaperengine-lib libcef_dll_wrapper ${LWPE_SHADER_DEP_TARGETS})
 # custom version of cef's SET_EXECUTABLE_TARGET_PROPERTIES that fixes C files being compiled with the wrong parameters
 REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(linux-wallpaperengine-lib)
 

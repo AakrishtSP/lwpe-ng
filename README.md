@@ -149,9 +149,12 @@ make
 ```
 
 CMake prefers system libraries when available (`nlohmann-json`, `stb`, `argparse`,
-`kissfft`, `quickjs-ng` on Arch) and fetches any missing pinned dependency —
-including the patched glslang/SPIRV-Cross forks — at configure time. There are no
-git submodules to initialize.
+`kissfft`, `quickjs-ng` on Arch). For glslang/SPIRV-Cross it uses the patched
+packages installed in `/opt/glslang-lwpe` and `/opt/spirv-cross-lwpe`
+(`glslang-lwpe` and `spirv-cross-lwpe` on the AUR) when present; otherwise it
+fetches upstream `vulkan-sdk-1.4.370.0` and applies [`patches/`](patches/) at
+configure time. Any other missing pinned dependency is fetched automatically.
+There are no git submodules to initialize.
 
 Once the build process is finished, this should create a new `output` folder containing the app and all the required support files to run.
 
@@ -176,14 +179,14 @@ To compile and run this, you'll need:
 
 ```bash
 sudo apt-get update
-sudo apt-get install build-essential cmake libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libglew-dev freeglut3-dev libsdl2-dev liblz4-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libxxf86vm-dev libglm-dev libglfw3-dev libmpv-dev mpv libmpv1 libpulse-dev libpulse0 libfftw3-dev libfreetype-dev
+sudo apt-get install build-essential cmake patch libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libglew-dev freeglut3-dev libsdl2-dev liblz4-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libxxf86vm-dev libglm-dev libglfw3-dev libmpv-dev mpv libmpv1 libpulse-dev libpulse0 libfftw3-dev libfreetype-dev
 ```
 
 ### Ubuntu 24.04
 
 ```bash
 sudo apt-get update
-sudo apt-get install build-essential cmake libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libglew-dev freeglut3-dev libsdl2-dev liblz4-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libxxf86vm-dev libglm-dev libglfw3-dev libmpv-dev mpv libmpv2 libpulse-dev libpulse0 libfftw3-dev libfreetype-dev
+sudo apt-get install build-essential cmake patch libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libglew-dev freeglut3-dev libsdl2-dev liblz4-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libxxf86vm-dev libglm-dev libglfw3-dev libmpv-dev mpv libmpv2 libpulse-dev libpulse0 libfftw3-dev libfreetype-dev
 ```
 
 ### Alt Linux
