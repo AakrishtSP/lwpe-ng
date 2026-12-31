@@ -55,4 +55,9 @@ struct Rect {
 [[nodiscard]] std::vector<Rect> regionsFor (const TileMap& map, glm::vec2 maskSize, float reach, glm::ivec2 target);
 
 [[nodiscard]] float reachOf (Reach reach, float amplitude);
+
+// copy-sync helpers used by CImage::renderBounded: whether the full input->written copy is needed
+// (only when the two FBOs do not already hold the same picture), and the rects worth copying back.
+[[nodiscard]] bool fullCopyNeeded (bool buffersEqual);
+[[nodiscard]] std::vector<Rect> copyBackRects (const std::vector<Rect>& regions);
 }

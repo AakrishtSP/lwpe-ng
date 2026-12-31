@@ -1,5 +1,6 @@
 #include "CImage.h"
 #include "BasePassCache.h"
+#include "Effects/EffectBounds.h"
 #include "EffectFilter.h"
 #include "CompositeSize.h"
 #include "PuppetUv.h"
@@ -1828,7 +1829,7 @@ void CImage::pinpongFramebuffer (std::shared_ptr<const CFBO>* drawTo, std::share
     this->m_currentSubFBO = currentMainFBO;
 }
 
-bool CImage::renderBounded (Effects::CPass* pass) {
+bool CImage::renderBounded (Effects::CPass* pass, const bool buffersEqual) {
     const auto& appSettings = this->getScene ().getContext ().getApp ().getContext ().settings;
     const bool passLog = appSettings.render.debug.passLog;
 
@@ -1886,16 +1887,27 @@ bool CImage::renderBounded (Effects::CPass* pass) {
 	);
     }
 
-    glCopyImageSubData (
-	input->getTextureID (0), GL_TEXTURE_2D, 0, 0, 0, 0, written->getTextureID (0), GL_TEXTURE_2D, 0, 0, 0, 0, width,
-	height, 1
-    );
+    if (EffectBounds::fullCopyNeeded (buffersEqual)) {
+	glCopyImageSubData (
+	    input->getTextureID (0), GL_TEXTURE_2D, 0, 0, 0, 0, written->getTextureID (0), GL_TEXTURE_2D, 0, 0, 0, 0,
+	    width, height, 1
+	);
+    }
 
+    // a mask without a single non-zero texel leaves the picture as it is
     if (regions->empty ()) {
 	return true;
     }
 
     pass->render (regions);
+
+    for (const auto& rect : EffectBounds::copyBackRects (*regions)) {
+	glCopyImageSubData (
+	    written->getTextureID (0), GL_TEXTURE_2D, 0, rect.x, rect.y, 0, input->getTextureID (0), GL_TEXTURE_2D, 0,
+	    rect.x, rect.y, 0, rect.width, rect.height, 1
+	);
+    }
+
     return true;
 }
 
@@ -1971,12 +1983,16 @@ void CImage::render () {
     const bool boundedEffects = appSettings.general.effectBounds && !this->m_hasPuppetMesh
 	&& !this->getImage ().model->passthrough && (GLEW_VERSION_4_3 || GLEW_ARB_copy_image);
 
+    bool previousBounded = false;
+
     for (const auto end = this->m_passes.end (); cur != end; ++cur) {
 	if (std::next (cur) == end) {
 	    glColorMask (true, true, true, false);
 	}
 
 	if (skipBasePass && cur == this->m_passes.begin ()) {
+	    // skipped base pass is the first pass; leaves buffers unequal
+	    previousBounded = false;
 	    continue;
 	}
 
@@ -2000,9 +2016,16 @@ void CImage::render () {
             }
             pass->setImageLightTransform (model);
         }
-        if (!(boundedEffects && this->renderBounded (pass))) {
+	bool drewBounded = false;
+
+        if (boundedEffects && this->renderBounded (pass, previousBounded)) {
+	    drewBounded = true;
+	} else {
             pass->render ();
         }
+
+	// only a bounded pass leaves the pair holding the same picture
+	previousBounded = drewBounded;
 
 	if (this->m_basePassCacheable && pass == this->m_passes[0]) {
 	    this->m_basePassCached = true;

@@ -216,4 +216,20 @@ regionsFor (const TileMap& map, const glm::vec2 maskSize, const float reach, con
 
     return rects;
 }
+
+bool fullCopyNeeded (const bool buffersEqual) {
+    return !buffersEqual;
+}
+
+std::vector<Rect> copyBackRects (const std::vector<Rect>& regions) {
+    std::vector<Rect> result;
+
+    for (const auto& rect : regions) {
+	if (rect.width > 0 && rect.height > 0) {
+	    result.push_back (rect);
+	}
+    }
+
+    return result;
+}
 }

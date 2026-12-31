@@ -191,6 +191,41 @@ TEST_CASE ("Only the shipped shaders have a rule") {
     CHECK (tint->reach == Reach::None);
 }
 
+TEST_CASE ("renderBounded copy-sync decisions") {
+    SECTION ("buffers already equal needs no full copy") {
+	CHECK_FALSE (fullCopyNeeded (true));
+    }
+
+    SECTION ("buffers differ needs a full copy, like the old always-copy behavior") {
+	CHECK (fullCopyNeeded (false));
+    }
+
+    SECTION ("copy-back filters zero-area rects and preserves coordinates") {
+	const std::vector<Rect> regions = {
+	    { 10, 20, 30, 40 },
+	    { 5, 6, 0, 7 },
+	    { 7, 8, 9, 0 },
+	    { 1, 2, 3, 4 },
+	};
+
+	const auto filtered = copyBackRects (regions);
+
+	REQUIRE (filtered.size () == 2);
+	CHECK (filtered[0].x == 10);
+	CHECK (filtered[0].y == 20);
+	CHECK (filtered[0].width == 30);
+	CHECK (filtered[0].height == 40);
+	CHECK (filtered[1].x == 1);
+	CHECK (filtered[1].y == 2);
+	CHECK (filtered[1].width == 3);
+	CHECK (filtered[1].height == 4);
+    }
+
+    SECTION ("an empty region list copies nothing back") {
+	CHECK (copyBackRects ({}).empty ());
+    }
+}
+
 TEST_CASE ("blendModeAllowed rejects tint opacity-ignoring modes") {
     const auto* tint = findRule (0x44a654be156cd064ULL, 0xca2fda2a889f579fULL);
     const auto* shake = findRule (0x0eb29c3d2882f1ebULL, 0x313f7f4033a6ded3ULL);
