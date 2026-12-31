@@ -279,6 +279,12 @@ Task 7 is documented in `README.md` under "Pausing from other programs" using
 `hypridle` `lock_cmd`/`unlock_cmd`/`before_sleep_cmd`/`after_sleep_cmd` and a
 300-second idle listener that send `SIGUSR1`/`SIGUSR2`.
 
+## Measured results (2026-12-31)
+
+- **Task 2, EffectBounds (`3233738686`, 3 runs each):** mean FPS 111.89 -> 108.27 (-3.23%), engine GPU 7.277 -> 7.567 ms/frame (+3.99%), 1% low 82.70 -> 80.57. The integration is visually near-exact (max 2/255, 0 pixels > 2 at `--playback-rate 0`), but on this scene the scissor + `glCopyImageSubData` overhead slightly exceeds the saved fill. Keep `--effect-bounds` **opt-in** and reassess only for scenes/layers with much sparser masks.
+- **Task 5, shader cache (`3636445841`):** cold 2.32 s vs warm 2.22 s wall time; `--no-shader-cache` 2.47 s vs cached 2.42 s. The cache helps, but modestly; Mesa/scene loading dominate.
+- **Task 6, pass profile (`3636445841`):** `effects/tint` 4.38 ms (34%), `genericimage4` 3.45 ms (27%), `scroll` 1.40 ms (11%), `pulse` 1.22 ms (9.5%), `localcontrast` 1.06 ms (8.3%), `waterwaves` 0.57 ms (4.4%), godrays 0.31 ms (2.4%). Next optimization is phase 2 pass fusion (tint/scroll/pulse, then genericimage4 sampling), not pooled layer buffers or godrays.
+
 ## Cross-cutting risks
 
 - **Workshop shader compatibility:** custom shaders/properties animate constants
