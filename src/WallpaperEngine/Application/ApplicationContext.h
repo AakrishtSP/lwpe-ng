@@ -115,6 +115,10 @@ public:
 	    bool disableAmbientParticles;
 	    /** If the user requested god-ray / light-ray effects to be skipped */
 	    bool disableGodrays;
+	    /** If effect passes should only draw where their opacity mask is not empty */
+	    bool effectBounds;
+	    /** If translated shader cache on disk should be skipped */
+	    bool noShaderCache;
 	    /** The path to the assets folder */
 	    std::filesystem::path assets;
 	    /** Optional Unix socket path used for runtime control (lwpectl) */
@@ -273,6 +277,8 @@ public:
             .disableWeatherParticles = false,
             .disableAmbientParticles = false,
             .disableGodrays = false,
+            .effectBounds = false,
+            .noShaderCache = false,
             .assets = "",
             .controlSocket = "",
             .completions = "",

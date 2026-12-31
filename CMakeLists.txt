@@ -406,6 +406,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Shaders/ShaderUnit.h
     src/WallpaperEngine/Render/Shaders/GLSLContext.cpp
     src/WallpaperEngine/Render/Shaders/GLSLContext.h
+    src/WallpaperEngine/Render/Shaders/ShaderCache.cpp
+    src/WallpaperEngine/Render/Shaders/ShaderCache.h
 
     src/WallpaperEngine/Render/Helpers/ContextAware.cpp
     src/WallpaperEngine/Render/Helpers/ContextAware.h
@@ -473,6 +475,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/CFBO.cpp
     src/WallpaperEngine/Render/Objects/Effects/CPass.h
     src/WallpaperEngine/Render/Objects/Effects/CPass.cpp
+    src/WallpaperEngine/Render/Objects/Effects/EffectBounds.h
+    src/WallpaperEngine/Render/Objects/Effects/EffectBounds.cpp
 
     src/WallpaperEngine/WebBrowser/CEF/RenderHandler.cpp
     src/WallpaperEngine/WebBrowser/CEF/RenderHandler.h
@@ -624,6 +628,10 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/ShaderOutput.cpp
         src/WallpaperEngine/Testing/Cases/ParticleFilter.cpp
         src/WallpaperEngine/Testing/Cases/EffectFilter.cpp
+        src/WallpaperEngine/Testing/Cases/EffectBounds.cpp
+        src/WallpaperEngine/Testing/Cases/CursorSize.cpp
+        src/WallpaperEngine/Testing/Cases/AudioSeek.cpp
+        src/WallpaperEngine/Testing/Cases/ShaderCache.cpp
         src/WallpaperEngine/Testing/Cases/ShellCompletions.cpp)
 endif()
 

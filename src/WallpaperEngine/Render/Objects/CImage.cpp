@@ -1828,6 +1828,58 @@ void CImage::pinpongFramebuffer (std::shared_ptr<const CFBO>* drawTo, std::share
     this->m_currentSubFBO = currentMainFBO;
 }
 
+bool CImage::renderBounded (Effects::CPass* pass) {
+    if (pass == nullptr || pass->getTarget ().has_value () || this->m_mainFBO == nullptr || this->m_subFBO == nullptr) {
+	return false;
+    }
+
+    const auto written = pass->getDestination ();
+    const auto inputShared = pass->getInput ();
+    const auto* input = dynamic_cast<const CFBO*> (inputShared.get ());
+
+    if (written == nullptr || input == nullptr || written == input) {
+	return false;
+    }
+
+    const bool pairWritten
+	= (written == this->m_mainFBO.get () && input == this->m_subFBO.get ())
+	|| (written == this->m_subFBO.get () && input == this->m_mainFBO.get ());
+
+    if (!pairWritten || written->getRealWidth () != input->getRealWidth ()
+	|| written->getRealHeight () != input->getRealHeight () || written->getFormat () != input->getFormat ()) {
+	return false;
+    }
+
+    const auto width = static_cast<int> (written->getRealWidth ());
+    const auto height = static_cast<int> (written->getRealHeight ());
+    const auto* regions = pass->effectRegions ({ width, height });
+
+    if (regions == nullptr
+	|| (regions->size () == 1 && regions->front ().width >= width && regions->front ().height >= height)) {
+	return false;
+    }
+
+    if (this->getScene ().getContext ().getApp ().getContext ().settings.render.debug.passLog) {
+	sLog.out (
+	    "Effect bounds object=", this->getId (), " shader=", pass->getPass ().shader, " ",
+	    regions->size () == 0 ? std::string ("empty mask, skip") : std::to_string (regions->size ()) + " rectangles",
+	    " of ", width, "x", height
+	);
+    }
+
+    glCopyImageSubData (
+	input->getTextureID (0), GL_TEXTURE_2D, 0, 0, 0, 0, written->getTextureID (0), GL_TEXTURE_2D, 0, 0, 0, 0, width,
+	height, 1
+    );
+
+    if (regions->empty ()) {
+	return true;
+    }
+
+    pass->render (regions);
+    return true;
+}
+
 void CImage::render () {
     // do not try to render something that did not initialize successfully
     if (!this->m_initialized) {
@@ -1896,6 +1948,9 @@ void CImage::render () {
     }
 
     auto cur = this->m_passes.begin ();
+    const auto& appSettings = this->getScene ().getContext ().getApp ().getContext ().settings;
+    const bool boundedEffects = appSettings.general.effectBounds && !this->m_hasPuppetMesh
+	&& !this->getImage ().model->passthrough && (GLEW_VERSION_4_3 || GLEW_ARB_copy_image);
 
     for (const auto end = this->m_passes.end (); cur != end; ++cur) {
 	if (std::next (cur) == end) {
@@ -1926,7 +1981,9 @@ void CImage::render () {
             }
             pass->setImageLightTransform (model);
         }
-        pass->render ();
+        if (!(boundedEffects && this->renderBounded (pass))) {
+            pass->render ();
+        }
 
 	if (this->m_basePassCacheable && pass == this->m_passes[0]) {
 	    this->m_basePassCached = true;

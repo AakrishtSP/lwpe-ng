@@ -1,11 +1,14 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <glm/gtc/type_ptr.hpp>
 #include <utility>
 #include <vector>
 
 #include "../../TextureProvider.h"
+#include "EffectBounds.h"
 #include "WallpaperEngine/Data/Model/Material.h"
 #include "WallpaperEngine/Render/CFBO.h"
 #include "WallpaperEngine/Render/FBOProvider.h"
@@ -38,11 +41,15 @@ public:
 
     static std::string wrapZeroTransparentRgbFragment (std::string fragment);
 
-    void render ();
+    void render (const std::vector<EffectBounds::Rect>* scissors = nullptr);
+
+    /** Regions where this pass can change the picture when --effect-bounds applies, or nullptr for full draw. */
+    [[nodiscard]] const std::vector<EffectBounds::Rect>* effectRegions (const glm::ivec2& target);
 
     void setDestination (std::shared_ptr<const CFBO> drawTo);
     void setInput (std::shared_ptr<const TextureProvider> input);
     void setPreviousInput (std::shared_ptr<const TextureProvider> input);
+    [[nodiscard]] std::shared_ptr<const TextureProvider> getInput () const;
     void setTexCoord (GLuint texcoord);
     void setPosition (GLuint position);
     void setModelViewProjectionMatrix (const glm::mat4* projection);
@@ -155,6 +162,12 @@ private:
     };
 
     static GLuint compileShader (const char* shader, GLuint type);
+    struct SharedProgram {
+	GLuint id = GL_NONE;
+	~SharedProgram ();
+    };
+    static std::shared_ptr<SharedProgram>
+    acquireProgram (const std::string& vertex, const std::string& fragment, const std::string& shaderName);
     void setupShaders ();
     void setupShaderVariables ();
     void setupUniforms ();
@@ -188,6 +201,11 @@ private:
     template <typename T> void addUniform (const std::string& name, UniformType type, T** value);
 
     void setupRenderFramebuffer () const;
+    [[nodiscard]] int getComboValue (const std::string& name) const;
+    [[nodiscard]] const EffectBounds::Rule* regionRule () const;
+    [[nodiscard]] std::shared_ptr<const TextureProvider> regionMask (const EffectBounds::Rule& rule) const;
+    [[nodiscard]] const EffectBounds::TileMap* scanMaskTexture (const TextureProvider& mask);
+    [[nodiscard]] bool getMaterialConstantFloat (const std::string& name, float& value) const;
     void setupRenderTexture ();
     [[nodiscard]] std::shared_ptr<const TextureProvider> resolveTexture0 ();
     [[nodiscard]] TextureAnimationState
@@ -235,6 +253,7 @@ private:
     std::shared_ptr<const TextureProvider> m_previousInput = nullptr;
     glm::vec4 m_texture0Resolution = {};
 
+    std::shared_ptr<SharedProgram> m_program;
     GLuint m_programID;
     GLint m_pointLightCountLocation = -1;
     GLint m_pointLightDataLocation = -1;
@@ -254,6 +273,24 @@ private:
     GLuint a_TexCoord;
     GLuint a_Position;
     GLuint m_vao;
+
+    const EffectBounds::Rule* m_boundsRule = nullptr;
+
+    struct MaskScan {
+	GLuint texture = GL_NONE;
+	uint64_t version = 0;
+	EffectBounds::TileMap tiles = {};
+    } m_maskScan;
+
+    struct RegionCache {
+	GLuint mask = GL_NONE;
+	uint64_t maskVersion = 0;
+	glm::vec2 maskSize = {};
+	float reach = 0.0f;
+	glm::ivec2 target = {};
+	std::vector<EffectBounds::Rect> rects = {};
+    };
+    std::optional<RegionCache> m_regionCache;
 
     // Custom geometry callbacks (for particles, etc.)
     GeometryCallback m_setupAttribsCallback;
