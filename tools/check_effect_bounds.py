@@ -112,7 +112,15 @@ def resolve_scene(item):
     raise RuntimeError("scene not found: %s" % item)
 
 
-def run_render(binary, scene, delay, out, effect_bounds, env, headless, timeout):
+def count_bounded_passes(log_text):
+    n = 0
+    for line in (log_text or "").splitlines():
+        if "Effect bounds object=" in line and " rectangles" in line:
+            n += 1
+    return n
+
+
+def run_render(binary, scene, delay, out, effect_bounds, env, headless, timeout, keep_log=False):
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
         out.unlink()
@@ -123,7 +131,8 @@ def run_render(binary, scene, delay, out, effect_bounds, env, headless, timeout)
            "--layer", "background", "--disable-mouse", "--noautomute",
            "--no-fullscreen-pause", "--no-config", "--silent",
            "--volume", "50", "--screenshot", str(out),
-           "--screenshot-delay", str(delay)]
+           "--screenshot-delay", str(delay),
+           "--render-debug", "pass-log"]
     if effect_bounds:
         cmd.append("--effect-bounds")
     log = out.with_suffix(".render.log")
@@ -145,18 +154,26 @@ def run_render(binary, scene, delay, out, effect_bounds, env, headless, timeout)
             tail = "\n".join(lines[-20:])
         except Exception:
             pass
+        if not keep_log:
+            try:
+                log.unlink()
+            except Exception:
+                pass
+        raise RuntimeError("engine exited %d for %s delay=%d:\n%s"
+                           % (p.returncode, scene.name, delay, tail))
+    bounded_count = 0
+    try:
+        bounded_count = count_bounded_passes(log.read_text(errors="replace"))
+    except Exception:
+        bounded_count = 0
+    if not keep_log:
         try:
             log.unlink()
         except Exception:
             pass
-        raise RuntimeError("engine exited %d for %s delay=%d:\n%s"
-                           % (p.returncode, scene.name, delay, tail))
-    try:
-        log.unlink()
-    except Exception:
-        pass
     if not out.is_file() or out.stat().st_size == 0:
         raise RuntimeError("no screenshot produced for %s delay=%d" % (scene.name, delay))
+    return bounded_count
 
 
 def load_img(path):
@@ -226,9 +243,9 @@ def main():
                 bounded_path = out_dir / ("%s_%d_bounded.png" % (name, delay))
                 tag = "%s delay=%d" % (name, delay)
                 try:
-                    run_render(args.binary, scene, delay, plain_path, False, env, headless, args.timeout)
+                    run_render(args.binary, scene, delay, plain_path, False, env, headless, args.timeout, keep_log=args.keep)
                     img_plain = load_img(plain_path)
-                    run_render(args.binary, scene, delay, bounded_path, True, env, headless, args.timeout)
+                    bounded_count = run_render(args.binary, scene, delay, bounded_path, True, env, headless, args.timeout, keep_log=args.keep)
                     img_bounded = load_img(bounded_path)
                 except Exception as e:
                     print("ERROR", tag, str(e), flush=True)
@@ -247,11 +264,18 @@ def main():
                 differing = float((per_pixel > 0).mean()) if per_pixel.size else 0.0
                 over = float((per_pixel > args.max_diff).mean()) if per_pixel.size else 0.0
                 ok = over <= args.max_pixels
-                if not ok:
+                bounds_ok = bounded_count > 0
+                if not ok or not bounds_ok:
                     failed += 1
-                print("%-20s max %3d  mean %.4f  differing %.5f  above %d: %.5f  %s"
-                      % (tag, max_abs, mean_abs, differing, args.max_diff, over,
-                         "PASS" if ok else "FAIL"), flush=True)
+                if not bounds_ok:
+                    status = "FAIL (0 passes bounded)"
+                elif not ok:
+                    status = "FAIL"
+                else:
+                    status = "PASS"
+                print("%-20s max %3d  mean %.4f  differing %.5f  above %d: %.5f  bounded=%d  %s"
+                      % (tag, max_abs, mean_abs, differing, args.max_diff, over, bounded_count,
+                         status), flush=True)
         print("renders in", out_dir, flush=True)
     finally:
         if headless:
