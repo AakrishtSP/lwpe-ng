@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.12)
+cmake_minimum_required(VERSION 3.14)
 project(linux-wallpaperengine)
 
 # prevent installing to /usr by default so we don't bork anything
@@ -38,11 +38,13 @@ find_package(FFMPEG REQUIRED)
 find_package(PulseAudio REQUIRED)
 find_package(Freetype REQUIRED)
 
+option(LWPE_USE_SYSTEM_DEPS "Prefer system-installed dependencies over vendored/fetched copies" ON)
 set(ENABLE_OPT OFF)
 set(SPIRV_CROSS_FORCE_PIC ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-set(KISSFFT_TEST OFF)
-set(KISSFFT_TOOLS OFF)
+set(KISSFFT_TEST OFF CACHE BOOL "" FORCE)
+set(KISSFFT_TOOLS OFF CACHE BOOL "" FORCE)
+include(FetchContent)
 
 # Disable Chromium's setuid sandbox helpers. Default ON: local/AUR builds rarely
 # ship a working setuid chrome-sandbox, and CefInitialize fails without this.
@@ -160,14 +162,126 @@ set(CMAKE_INSTALL_RPATH "\$ORIGIN;\$ORIGIN/lib;\$ORIGIN/lib64")
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH FALSE)
 
 add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
-add_subdirectory(src/External/glslang-WallpaperEngine glslang)
-add_subdirectory(src/External/SPIRV-Cross-WallpaperEngine spirv-cross)
-add_subdirectory(src/External/kissfft kissfft)
-add_subdirectory(src/External/argparse argparse)
-set(QJS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-add_subdirectory(src/External/quickjs quickjs)
+
+# WallpaperEngine's glslang/SPIRV-Cross forks carry shader leniency patches that stock
+# packages do not have, so always use the project forks (local checkout if present,
+# otherwise fetch the pinned revisions).
+set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
+set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
+set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/External/glslang-WallpaperEngine/CMakeLists.txt")
+    add_subdirectory(src/External/glslang-WallpaperEngine glslang)
+    set(LWPE_GLSLANG_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src/External/glslang-WallpaperEngine")
+else()
+    FetchContent_Declare(glslang_wallpaperengine
+        GIT_REPOSITORY https://github.com/Almamu/glslang-WallpaperEngine.git
+        GIT_TAG b775500a153f5ceb0e4b6f366b79c4c57521bb62)
+    FetchContent_MakeAvailable(glslang_wallpaperengine)
+    set(LWPE_GLSLANG_INCLUDE_DIRS "${glslang_wallpaperengine_SOURCE_DIR}")
+endif()
+set(LWPE_GLSLANG_LIBS glslang)
+
+set(SPIRV_CROSS_STATIC ON CACHE BOOL "" FORCE)
+set(SPIRV_CROSS_SHARED OFF CACHE BOOL "" FORCE)
+set(SPIRV_CROSS_CLI OFF CACHE BOOL "" FORCE)
+set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+set(SPIRV_CROSS_ENABLE_GLSL ON CACHE BOOL "" FORCE)
+set(SPIRV_CROSS_ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+set(SPIRV_CROSS_ENABLE_MSL OFF CACHE BOOL "" FORCE)
+set(SPIRV_CROSS_ENABLE_CPP OFF CACHE BOOL "" FORCE)
+set(SPIRV_CROSS_ENABLE_REFLECT OFF CACHE BOOL "" FORCE)
+set(SPIRV_CROSS_ENABLE_C_API OFF CACHE BOOL "" FORCE)
+set(SPIRV_CROSS_ENABLE_UTIL OFF CACHE BOOL "" FORCE)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/External/SPIRV-Cross-WallpaperEngine/CMakeLists.txt")
+    add_subdirectory(src/External/SPIRV-Cross-WallpaperEngine spirv-cross)
+    set(LWPE_SPIRV_CROSS_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src/External/SPIRV-Cross-WallpaperEngine")
+else()
+    FetchContent_Declare(spirv_cross_wallpaperengine
+        GIT_REPOSITORY https://github.com/Almamu/SPIRV-Cross-WallpaperEngine.git
+        GIT_TAG ad4d02220b01c1800e5a4e6671d6d8ca8ab07783)
+    FetchContent_MakeAvailable(spirv_cross_wallpaperengine)
+    set(LWPE_SPIRV_CROSS_INCLUDE_DIRS "${spirv_cross_wallpaperengine_SOURCE_DIR}")
+endif()
+set(LWPE_SPIRV_CROSS_LIBS spirv-cross-core spirv-cross-glsl)
+
+# Small dependencies: prefer system packages, otherwise fetch the pinned revision.
+if(LWPE_USE_SYSTEM_DEPS)
+    find_path(LWPE_JSON_INCLUDE_DIR NAMES nlohmann/json.hpp)
+    find_path(LWPE_STB_INCLUDE_DIR NAMES stb_image_write.h PATH_SUFFIXES stb)
+    find_path(LWPE_KISSFFT_INCLUDE_DIR NAMES kiss_fftr.h PATH_SUFFIXES kissfft)
+    find_library(LWPE_KISSFFT_LIBRARY NAMES kissfft-float)
+    find_path(LWPE_QJS_INCLUDE_DIR NAMES quickjs.h)
+    find_library(LWPE_QJS_LIBRARY NAMES qjs)
+    find_path(LWPE_ARGPARSE_INCLUDE_DIR NAMES argparse/argparse.hpp)
+endif()
+
+if(LWPE_JSON_INCLUDE_DIR)
+    set(LWPE_JSON_INCLUDE_DIRS "${LWPE_JSON_INCLUDE_DIR}")
+else()
+    set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+    set(JSON_Install OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(nlohmann_json_wpe
+        GIT_REPOSITORY https://github.com/nlohmann/json.git
+        GIT_TAG 4424a0fcc1c7fa640b5c87d26776d99150dacd10)
+    FetchContent_MakeAvailable(nlohmann_json_wpe)
+    set(LWPE_JSON_INCLUDE_DIRS "${nlohmann_json_wpe_SOURCE_DIR}/include")
+endif()
+
+if(LWPE_STB_INCLUDE_DIR)
+    set(LWPE_STB_INCLUDE_DIRS "${LWPE_STB_INCLUDE_DIR}")
+else()
+    FetchContent_Declare(stb_wpe
+        GIT_REPOSITORY https://github.com/nothings/stb.git
+        GIT_TAG f0569113c93ad095470c54bf34a17b36646bbbb5)
+    FetchContent_MakeAvailable(stb_wpe)
+    set(LWPE_STB_INCLUDE_DIRS "${stb_wpe_SOURCE_DIR}")
+endif()
+
+if(LWPE_KISSFFT_INCLUDE_DIR AND LWPE_KISSFFT_LIBRARY)
+    set(LWPE_KISSFFT_INCLUDE_DIRS "${LWPE_KISSFFT_INCLUDE_DIR}")
+    set(LWPE_KISSFFT_LIBS "${LWPE_KISSFFT_LIBRARY}")
+else()
+    FetchContent_Declare(kissfft_wpe
+        GIT_REPOSITORY https://github.com/mborgerding/kissfft.git
+        GIT_TAG febd4caeed32e33ad8b2e0bb5ea77542c40f18ec)
+    FetchContent_MakeAvailable(kissfft_wpe)
+    set(LWPE_KISSFFT_INCLUDE_DIRS "${kissfft_wpe_SOURCE_DIR}")
+    set(LWPE_KISSFFT_LIBS kissfft)
+endif()
+
+if(LWPE_QJS_INCLUDE_DIR AND LWPE_QJS_LIBRARY)
+    set(LWPE_QJS_INCLUDE_DIRS "${LWPE_QJS_INCLUDE_DIR}")
+    set(LWPE_QJS_LIBS "${LWPE_QJS_LIBRARY}")
+else()
+    set(QJS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(quickjs_wpe
+        GIT_REPOSITORY https://github.com/quickjs-ng/quickjs.git
+        GIT_TAG 72ba50f63ee31202f8c18b8d07ab1e1c3486ee6f)
+    FetchContent_MakeAvailable(quickjs_wpe)
+    set(LWPE_QJS_INCLUDE_DIRS "${quickjs_wpe_SOURCE_DIR}")
+    set(LWPE_QJS_LIBS qjs)
+endif()
+
+if(LWPE_ARGPARSE_INCLUDE_DIR)
+    set(LWPE_ARGPARSE_INCLUDE_DIRS "${LWPE_ARGPARSE_INCLUDE_DIR}")
+else()
+    FetchContent_Declare(argparse_wpe
+        GIT_REPOSITORY https://github.com/p-ranav/argparse.git
+        GIT_TAG d924b84eba1f0f0adf38b20b7b4829f6f65b6570)
+    FetchContent_MakeAvailable(argparse_wpe)
+    set(LWPE_ARGPARSE_INCLUDE_DIRS "${argparse_wpe_SOURCE_DIR}/include")
+endif()
+
 if(BUILD_TESTING)
-    add_subdirectory(src/External/Catch2)
+    if(LWPE_USE_SYSTEM_DEPS)
+        find_package(Catch2 3 CONFIG QUIET)
+    endif()
+    if(NOT TARGET Catch2::Catch2WithMain)
+        FetchContent_Declare(catch2_wpe
+            GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+            GIT_TAG b3fb4b9feafcd8d91c5cb510a4775143fdbef02f)
+        FetchContent_MakeAvailable(catch2_wpe)
+    endif()
 endif()
 # try to enable wayland builds when possible
 pkg_check_modules(WAYLAND_SUPPORT wayland-cursor wayland-protocols egl wayland-egl)
@@ -310,12 +424,14 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WPENGINE_BUILT
 include_directories(
     ${WPENGINE_GENERATED_DIR}
     src
-    src/External/glslang-WallpaperEngine
-    src/External/SPIRV-Cross-WallpaperEngine
+    ${LWPE_GLSLANG_INCLUDE_DIRS}
+    ${LWPE_SPIRV_CROSS_INCLUDE_DIRS}
     src/External/MimeTypes
-    src/External/json/include
-    src/External/stb
-    src/External/kissfft
+    ${LWPE_JSON_INCLUDE_DIRS}
+    ${LWPE_STB_INCLUDE_DIRS}
+    ${LWPE_KISSFFT_INCLUDE_DIRS}
+    ${LWPE_QJS_INCLUDE_DIRS}
+    ${LWPE_ARGPARSE_INCLUDE_DIRS}
     ${MPV_INCLUDE_DIR}
     ${GLEW_INCLUDE_DIR}
     ${LZ4_INCLUDE_DIR}
@@ -674,15 +790,13 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     ${WAYLAND_LIBRARIES}
     ${X11_LIBRARIES}
     ${DBUS_LIBRARIES}
-    kissfft
-    glslang
-    spirv-cross-core
-    spirv-cross-glsl
+    ${LWPE_KISSFFT_LIBS}
+    ${LWPE_GLSLANG_LIBS}
+    ${LWPE_SPIRV_CROSS_LIBS}
     glfw
     libcef_lib
     libcef_dll_wrapper
-    argparse
-    qjs)
+    ${LWPE_QJS_LIBS})
 
 if (BUILD_TESTING)
     target_link_libraries (tests PRIVATE
@@ -700,15 +814,13 @@ if (BUILD_TESTING)
         ${WAYLAND_LIBRARIES}
         ${X11_LIBRARIES}
         ${DBUS_LIBRARIES}
-        kissfft
-        glslang
-        spirv-cross-core
-        spirv-cross-glsl
+        ${LWPE_KISSFFT_LIBS}
+        ${LWPE_GLSLANG_LIBS}
+        ${LWPE_SPIRV_CROSS_LIBS}
         glfw
         libcef_lib
         libcef_dll_wrapper
-        argparse
-        qjs)
+        ${LWPE_QJS_LIBS})
 endif()
 
 target_compile_definitions(linux-wallpaperengine-lib PUBLIC ERRORONLY=${ERRORONLY})
@@ -756,12 +868,14 @@ endif()
 
 target_include_directories(linux-wallpaperengine-lib PUBLIC
     src
-    src/External/glslang-WallpaperEngine
-    src/External/SPIRV-Cross-WallpaperEngine
+    ${LWPE_GLSLANG_INCLUDE_DIRS}
+    ${LWPE_SPIRV_CROSS_INCLUDE_DIRS}
     src/External/MimeTypes
-    src/External/json/include
-    src/External/stb
-    src/External/kissfft
+    ${LWPE_JSON_INCLUDE_DIRS}
+    ${LWPE_STB_INCLUDE_DIRS}
+    ${LWPE_KISSFFT_INCLUDE_DIRS}
+    ${LWPE_QJS_INCLUDE_DIRS}
+    ${LWPE_ARGPARSE_INCLUDE_DIRS}
     ${MPV_INCLUDE_DIR}
     ${GLEW_INCLUDE_DIR}
     ${LZ4_INCLUDE_DIR}

@@ -136,7 +136,7 @@ linux-wallpaperengine --assets-dir /path/to/assets
 Clone the repo:
 
 ```bash
-git clone --recurse-submodules https://github.com/AakrishtSP/lwpe-ng.git
+git clone https://github.com/AakrishtSP/lwpe-ng.git
 cd lwpe-ng
 ```
 
@@ -147,6 +147,11 @@ mkdir build && cd build
 cmake -DCMAKE_BUILD_TYPE='Release' ..
 make
 ```
+
+CMake prefers system libraries when available (`nlohmann-json`, `stb`, `argparse`,
+`kissfft`, `quickjs-ng` on Arch) and fetches any missing pinned dependency —
+including the patched glslang/SPIRV-Cross forks — at configure time. There are no
+git submodules to initialize.
 
 Once the build process is finished, this should create a new `output` folder containing the app and all the required support files to run.
 
@@ -165,6 +170,7 @@ To compile and run this, you'll need:
 - MPV
 - PulseAudio
 - FFTW3
+- nlohmann-json, stb, argparse, kissfft, quickjs-ng (system packages preferred; fetched if missing)
 
 ### Ubuntu 22.04
 
