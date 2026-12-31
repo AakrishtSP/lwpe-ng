@@ -121,6 +121,8 @@ public:
 	    bool noShaderCache;
 	    /** If built-in effect pass fusion should be disabled */
 	    bool noEffectFusion;
+	    /** If cached built-in static effect passes should be rerun every frame */
+	    bool noStaticEffectCache;
 	    /** The path to the assets folder */
 	    std::filesystem::path assets;
 	    /** Optional Unix socket path used for runtime control (lwpectl) */
@@ -282,6 +284,7 @@ public:
             .effectBounds = false,
             .noShaderCache = false,
             .noEffectFusion = false,
+            .noStaticEffectCache = false,
             .assets = "",
             .controlSocket = "",
             .completions = "",

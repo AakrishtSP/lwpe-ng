@@ -181,6 +181,8 @@ private:
     bool m_basePassCacheable = false;
     bool m_basePassCached = false;
     uint64_t m_cachedBaseTextureVersion = 0;
+    /** Built-in localcontrast passes whose FBO outputs can be reused while the base pass is cached. */
+    std::vector<Effects::CPass*> m_cachedStaticPasses = {};
 
     bool m_initialized = false;
 

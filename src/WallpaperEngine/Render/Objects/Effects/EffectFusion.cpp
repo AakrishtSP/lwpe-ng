@@ -1,4 +1,5 @@
 #include "EffectFusion.h"
+#include <utility>
 
 #include <iomanip>
 #include <sstream>
@@ -51,6 +52,80 @@ std::optional<Kind> classifyBuiltIn (uint64_t vertexDigest, uint64_t fragmentDig
     if (vertexDigest == PULSE_PACKAGED_VERT_DIGEST && fragmentDigest == PULSE_PACKAGED_FRAG_DIGEST) return Kind::Pulse;
     if (vertexDigest == PULSE_VERT_DIGEST && fragmentDigest == PULSE_FRAG_DIGEST) return Kind::Pulse;
     return std::nullopt;
+}
+
+
+bool isLocalContrastPassSequence (const std::vector<std::pair<uint64_t, uint64_t>>& passDigests) {
+    if (passDigests.size () != 4) return false;
+    if (passDigests[0].first != LOCALCONTRAST_DOWNSAMPLE4_VERT_DIGEST
+	|| passDigests[0].second != LOCALCONTRAST_DOWNSAMPLE4_FRAG_DIGEST) {
+	return false;
+    }
+    if (passDigests[1].first != LOCALCONTRAST_GAUSSIAN_VERT_DIGEST
+	|| passDigests[1].second != LOCALCONTRAST_GAUSSIAN_FRAG_DIGEST) {
+	return false;
+    }
+    if (passDigests[2].first != LOCALCONTRAST_GAUSSIAN_VERT_DIGEST
+	|| passDigests[2].second != LOCALCONTRAST_GAUSSIAN_FRAG_DIGEST) {
+	return false;
+    }
+    if (passDigests[3].first != LOCALCONTRAST_COMBINE_VERT_DIGEST
+	|| passDigests[3].second != LOCALCONTRAST_COMBINE_FRAG_DIGEST) {
+	return false;
+    }
+    return true;
+}
+
+bool allConstantsStatic (
+    const WallpaperEngine::Data::Model::ShaderConstantMap& materialConstants,
+    const WallpaperEngine::Data::Model::ShaderConstantMap& overrideConstants
+) {
+    auto isStatic = [] (const WallpaperEngine::Data::Model::UserSetting* setting) {
+	if (setting == nullptr || setting->value == nullptr) return false;
+	if (setting->property != nullptr) return false;
+	if (setting->value->getScriptSource ().has_value ()) return false;
+	return true;
+    };
+    for (const auto& [_, setting] : materialConstants) {
+	if (!isStatic (setting.get ())) return false;
+    }
+    for (const auto& [_, setting] : overrideConstants) {
+	if (!isStatic (setting.get ())) return false;
+    }
+    return true;
+}
+
+namespace {
+bool isAllowedLocalContrastBindName (const std::string& name) {
+    return name == "previous" || name == "_rt_QuarterCompoBuffer1" || name == "_rt_QuarterCompoBuffer2";
+}
+
+bool localContrastBindsAreLocal (const WallpaperEngine::Data::Model::TextureMap& binds) {
+    for (const auto& [_, name] : binds) {
+	if (!isAllowedLocalContrastBindName (name)) return false;
+    }
+    return true;
+}
+} // namespace
+
+bool localContrastPassBindsValid (int passIndex, const WallpaperEngine::Data::Model::TextureMap& binds) {
+    if (!localContrastBindsAreLocal (binds)) return false;
+    using WallpaperEngine::Data::Model::TextureMap;
+    switch (passIndex) {
+	case 0: return binds == TextureMap { { 0, "previous" } };
+	case 1: return binds == TextureMap { { 0, "_rt_QuarterCompoBuffer1" } };
+	case 2: return binds == TextureMap { { 0, "_rt_QuarterCompoBuffer2" } };
+	case 3: return binds == TextureMap { { 0, "_rt_QuarterCompoBuffer1" }, { 2, "previous" } };
+	default: return false;
+    }
+}
+
+bool localContrastBindsValid (const std::vector<WallpaperEngine::Data::Model::TextureMap>& binds) {
+    if (binds.size () != 4) return false;
+    for (size_t i = 0; i < binds.size (); ++i) {
+	if (!localContrastPassBindsValid (static_cast<int> (i), binds[i])) return false;
+    }
+    return true;
 }
 
 bool validateEffect (const Effect& e) {

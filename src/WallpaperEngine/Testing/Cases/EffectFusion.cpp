@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "WallpaperEngine/Render/Objects/Effects/EffectFusion.h"
+#include "WallpaperEngine/Data/Model/UserSetting.h"
 
 using namespace WallpaperEngine::Render::Objects::EffectFusion;
 
@@ -118,4 +119,76 @@ TEST_CASE ("EffectFusion: pulse mask/alpha and texture allocation") {
     CHECK (out.textures.size () == 2); // noise + mask
     // dynamic binding count 1
     CHECK (out.dynamicBindings.size () == 1);
+}
+
+TEST_CASE ("EffectFusion: localcontrast digest sequence accepts exact chain") {
+    std::vector<std::pair<uint64_t, uint64_t>> digests = {
+	{ LOCALCONTRAST_DOWNSAMPLE4_VERT_DIGEST, LOCALCONTRAST_DOWNSAMPLE4_FRAG_DIGEST },
+	{ LOCALCONTRAST_GAUSSIAN_VERT_DIGEST, LOCALCONTRAST_GAUSSIAN_FRAG_DIGEST },
+	{ LOCALCONTRAST_GAUSSIAN_VERT_DIGEST, LOCALCONTRAST_GAUSSIAN_FRAG_DIGEST },
+	{ LOCALCONTRAST_COMBINE_VERT_DIGEST, LOCALCONTRAST_COMBINE_FRAG_DIGEST },
+    };
+    CHECK (isLocalContrastPassSequence (digests));
+}
+
+TEST_CASE ("EffectFusion: localcontrast digest sequence rejects wrong order or size") {
+    std::vector<std::pair<uint64_t, uint64_t>> wrong = {
+	{ LOCALCONTRAST_GAUSSIAN_VERT_DIGEST, LOCALCONTRAST_GAUSSIAN_FRAG_DIGEST },
+	{ LOCALCONTRAST_DOWNSAMPLE4_VERT_DIGEST, LOCALCONTRAST_DOWNSAMPLE4_FRAG_DIGEST },
+	{ LOCALCONTRAST_GAUSSIAN_VERT_DIGEST, LOCALCONTRAST_GAUSSIAN_FRAG_DIGEST },
+	{ LOCALCONTRAST_COMBINE_VERT_DIGEST, LOCALCONTRAST_COMBINE_FRAG_DIGEST },
+    };
+    CHECK_FALSE (isLocalContrastPassSequence (wrong));
+    std::vector<std::pair<uint64_t, uint64_t>> shortChain = {
+	{ LOCALCONTRAST_DOWNSAMPLE4_VERT_DIGEST, LOCALCONTRAST_DOWNSAMPLE4_FRAG_DIGEST },
+	{ LOCALCONTRAST_GAUSSIAN_VERT_DIGEST, LOCALCONTRAST_GAUSSIAN_FRAG_DIGEST },
+    };
+    CHECK_FALSE (isLocalContrastPassSequence (shortChain));
+}
+
+TEST_CASE ("EffectFusion: static constant eligibility") {
+    using WallpaperEngine::Data::Model::ShaderConstantMap;
+    using WallpaperEngine::Data::Model::UserSetting;
+    ShaderConstantMap empty;
+    CHECK (allConstantsStatic (empty, empty));
+
+    ShaderConstantMap material;
+    auto staticSetting = std::make_unique<UserSetting> ();
+    staticSetting->property = nullptr;
+    staticSetting->value = std::make_unique<WallpaperEngine::Data::Model::DynamicValue> ();
+    material.emplace ("k", std::move (staticSetting));
+
+    ShaderConstantMap overrideMap;
+    CHECK (allConstantsStatic (material, overrideMap));
+
+    ShaderConstantMap scriptSourceMap;
+    auto scriptSetting = std::make_unique<UserSetting> ();
+    scriptSetting->property = nullptr;
+    scriptSetting->value = std::make_unique<WallpaperEngine::Data::Model::DynamicValue> ();
+    scriptSetting->value->setScriptSource ("return 1;");
+    scriptSourceMap.emplace ("k", std::move (scriptSetting));
+    CHECK_FALSE (allConstantsStatic (scriptSourceMap, empty));
+}
+
+TEST_CASE ("EffectFusion: localcontrast rejects external binds") {
+    using WallpaperEngine::Data::Model::TextureMap;
+    CHECK (localContrastPassBindsValid (0, TextureMap { { 0, "previous" } }));
+    CHECK_FALSE (localContrastPassBindsValid (0, TextureMap { { 0, "_rt_imageLayerComposite_999_a" } }));
+    CHECK_FALSE (localContrastPassBindsValid (0, TextureMap { { 1, "masks/foo" } }));
+    CHECK_FALSE (localContrastPassBindsValid (3, TextureMap { { 0, "_rt_QuarterCompoBuffer1" } }));
+}
+
+TEST_CASE ("EffectFusion: localcontrast pass bind layout") {
+    using WallpaperEngine::Data::Model::TextureMap;
+    std::vector<TextureMap> binds = {
+	{ { 0, "previous" } },
+	{ { 0, "_rt_QuarterCompoBuffer1" } },
+	{ { 0, "_rt_QuarterCompoBuffer2" } },
+	{ { 0, "_rt_QuarterCompoBuffer1" }, { 2, "previous" } },
+    };
+    CHECK (localContrastBindsValid (binds));
+
+    std::vector<TextureMap> bad = binds;
+    bad[3] = { { 0, "_rt_QuarterCompoBuffer1" }, { 2, "_rt_imageLayerComposite_999_a" } };
+    CHECK_FALSE (localContrastBindsValid (bad));
 }

@@ -2012,6 +2012,69 @@ void CImage::setup () {
 	}
     }
 
+    // Safe static-effect cache: skip the built-in localcontrast chain while the base pass is cached.
+    if (!debug.baseOnly && !appSettings.general.noStaticEffectCache && !this->isDependency ()
+	&& !this->m_hasPuppetMesh && this->m_basePassCacheable && this->m_passes.size () >= 5) {
+	bool eligible = true;
+	std::vector<std::pair<uint64_t, uint64_t>> digests;
+	for (size_t i = 1; i <= 4; ++i) {
+	    const auto* shader = this->m_passes[i]->getShader ();
+	    if (shader == nullptr) {
+		eligible = false;
+		break;
+	    }
+	    digests.emplace_back (shader->getVertex ().getFileDigest (), shader->getFragment ().getFileDigest ());
+	}
+	if (eligible) {
+	    eligible = WallpaperEngine::Render::Objects::EffectFusion::isLocalContrastPassSequence (digests);
+	}
+	if (eligible) {
+	    if (!this->m_passes[1]->getTarget ().has_value () || !this->m_passes[2]->getTarget ().has_value ()
+		|| !this->m_passes[3]->getTarget ().has_value () || this->m_passes[4]->getTarget ().has_value ()) {
+		eligible = false;
+	    }
+	}
+	if (eligible) {
+	    for (size_t i = 1; i <= 4; ++i) {
+		auto* pass = this->m_passes[i];
+		if (pass->getBlendingMode () != BlendingMode_Normal || pass->hasGeometryCallback ()) {
+		    eligible = false;
+		    break;
+		}
+		if (!WallpaperEngine::Render::Objects::EffectFusion::localContrastPassBindsValid (
+			static_cast<int> (i - 1), pass->getBinds ()
+		    )) {
+		    eligible = false;
+		    break;
+		}
+		if (!WallpaperEngine::Render::Objects::EffectFusion::allConstantsStatic (
+			pass->getPass ().constants, pass->getOverride ().constants
+		    )) {
+		    eligible = false;
+		    break;
+		}
+	    }
+	}
+	if (eligible) {
+	    std::vector<const void*> cachedDests;
+	    for (size_t i = 0; i <= 4; ++i) {
+		cachedDests.push_back (this->m_passes[i]->getDestination ());
+	    }
+	    for (size_t i = 5; i < this->m_passes.size (); ++i) {
+		if (std::find (cachedDests.begin (), cachedDests.end (), this->m_passes[i]->getDestination ())
+		    != cachedDests.end ()) {
+		    eligible = false;
+		    break;
+		}
+	    }
+	}
+	if (eligible) {
+	    for (size_t i = 1; i <= 4; ++i) {
+		this->m_cachedStaticPasses.push_back (this->m_passes[i]);
+	    }
+	}
+    }
+
     this->m_initialized = true;
 }
 void CImage::setupPasses () {
@@ -2331,6 +2394,13 @@ void CImage::render () {
 	}
 
         auto* pass = *cur;
+
+	if (skipBasePass && std::find (this->m_cachedStaticPasses.begin (), this->m_cachedStaticPasses.end (), pass)
+		!= this->m_cachedStaticPasses.end ()) {
+	    // Static localcontrast outputs are already in their FBOs; leave them intact.
+	    previousBounded = false;
+	    continue;
+	}
         if (pass->usesPointLights ()) {
             glm::mat4 model = this->m_lightSceneModel;
             const GLuint position = pass->getPosition ();
