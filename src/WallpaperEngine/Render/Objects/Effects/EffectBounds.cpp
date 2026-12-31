@@ -7,19 +7,17 @@
 
 namespace WallpaperEngine::Render::Objects::Effects::EffectBounds {
 namespace {
-    constexpr std::array<Rule, 7> RULES { {
+    constexpr std::array<Rule, 6> RULES { {
 	// effects/shake, the opacity mask is g_Texture3, g_Texture1 is the flow map
-	{ 0x0eb29c3d2882f1ebULL, 0x313f7f4033a6ded3ULL, 3, Reach::ShakeAmplitude, "AUDIOPROCESSING", false },
-	{ 0x964a8f60b6cec261ULL, 0x4681214dca542252ULL, 1, Reach::None, nullptr, false },
+	{ 0x0eb29c3d2882f1ebULL, 0x313f7f4033a6ded3ULL, 3, Reach::ShakeAmplitude, "AUDIOPROCESSING" },
+	{ 0x964a8f60b6cec261ULL, 0x4681214dca542252ULL, 1, Reach::None, nullptr },
 	// effects/foliagesway, MODE 1 moves the vertices instead
-	{ 0x3a35a9f63a74fa48ULL, 0x00460ffe04476a75ULL, 1, Reach::None, "MODE", false },
-	{ 0x2c2b2e0522fadb37ULL, 0x9c3a538d07a24c30ULL, 1, Reach::None, nullptr, false },
+	{ 0x3a35a9f63a74fa48ULL, 0x00460ffe04476a75ULL, 1, Reach::None, "MODE" },
+	{ 0x2c2b2e0522fadb37ULL, 0x9c3a538d07a24c30ULL, 1, Reach::None, nullptr },
 	// workshop/2554230787 periodic_waterwaves
-	{ 0x039a2573ed94efddULL, 0xdf8c8f4ccf720338ULL, 1, Reach::None, nullptr, false },
+	{ 0x039a2573ed94efddULL, 0xdf8c8f4ccf720338ULL, 1, Reach::None, nullptr },
 	// workshop/2973943998 iris_movement__
-	{ 0xdc378482d745616fULL, 0x4a7d7754ddb5f8adULL, 1, Reach::None, nullptr, false },
-	// effects/tint: opacity-blend only; modes 0/5/10 ignore opacity and stay full-screen
-	{ 0x44a654be156cd064ULL, 0xca2fda2a889f579fULL, 1, Reach::None, nullptr, true },
+	{ 0xdc378482d745616fULL, 0x4a7d7754ddb5f8adULL, 1, Reach::None, nullptr },
     } };
 }
 
@@ -29,11 +27,6 @@ const Rule* findRule (const uint64_t vertexDigest, const uint64_t fragmentDigest
     });
 
     return it == RULES.end () ? nullptr : &*it;
-}
-
-bool blendModeAllowed (const Rule& rule, const int blendMode) {
-    // tint's modes 0/5/10 ignore opacity, so a zero mask is not a no-op there
-    return !(rule.opacityBlendRequired && (blendMode == 0 || blendMode == 5 || blendMode == 10));
 }
 
 bool TileMap::empty () const {

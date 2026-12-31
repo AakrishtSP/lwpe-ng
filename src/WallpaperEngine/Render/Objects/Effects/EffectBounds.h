@@ -25,13 +25,9 @@ struct Rule {
     int maskSlot;
     Reach reach;
     const char* zeroCombo;
-    bool opacityBlendRequired;
 };
 
 [[nodiscard]] const Rule* findRule (uint64_t vertexDigest, uint64_t fragmentDigest);
-
-/** tint is only safe to region-bound when its blend mode mixes A with B by opacity; modes 0/5/10 ignore opacity */
-[[nodiscard]] bool blendModeAllowed (const Rule& rule, int blendMode);
 
 struct TileMap {
     int tile = 0;

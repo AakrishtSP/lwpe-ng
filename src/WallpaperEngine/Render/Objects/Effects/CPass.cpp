@@ -776,8 +776,7 @@ const EffectBounds::Rule* CPass::regionRule () const {
     }
 
     if (this->getComboValue ("MASK") == 0
-	|| (rule->zeroCombo != nullptr && this->getComboValue (rule->zeroCombo) != 0)
-	|| !EffectBounds::blendModeAllowed (*rule, this->getComboValue ("BLENDMODE"))) {
+	|| (rule->zeroCombo != nullptr && this->getComboValue (rule->zeroCombo) != 0)) {
 	return nullptr;
     }
 
