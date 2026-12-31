@@ -1,4 +1,5 @@
 #include "GLPlayer.h"
+#include "VideoPacing.h"
 
 #include "WallpaperEngine/Logging/Log.h"
 
@@ -261,6 +262,8 @@ void GLPlayer::render () const {
 	return;
     }
 
+    double pacingPeriod = 0.0;
+    double pacingNow = 0.0;
     if (this->m_untimed && hasNewFrame) {
 	if (this->m_videoFps <= 0.0) {
 	    double fps = 0.0;
@@ -275,37 +278,26 @@ void GLPlayer::render () const {
 	    this->m_videoFps = fps;
 	}
 
-	const double period = 1.0 / (this->m_videoFps * std::max (0.01, this->m_playbackRate));
-	const double now
-	    = std::chrono::duration<double> (std::chrono::steady_clock::now ().time_since_epoch ()).count ();
+	pacingPeriod = VideoPacing::framePeriod (this->m_videoFps, this->m_playbackRate);
+	pacingNow = std::chrono::duration<double> (std::chrono::steady_clock::now ().time_since_epoch ()).count ();
+	VideoPacing::prepare (this->m_pacing, pacingNow, pacingPeriod);
 
-	// First frame, or resuming after a stall: start pacing from now
-	if (!this->m_frameTimingInit || now - this->m_nextVideoFrameDue > 0.25) {
-	    this->m_nextVideoFrameDue = now;
-	    this->m_frameTimingInit = true;
-	}
-
-	// If the engine is slower than the video, drop queued frames so playback stays in real time
-	int skip_render = 1;
-	mpv_render_param skipParams[] { { MPV_RENDER_PARAM_SKIP_RENDERING, &skip_render },
-					{ MPV_RENDER_PARAM_INVALID, nullptr } };
-	for (int skipped = 0; skipped < 4 && now >= this->m_nextVideoFrameDue + period; ++skipped) {
-	    if (mpv_render_context_render (this->m_renderContext, skipParams) < 0) {
-		break;
-	    }
-	    this->m_nextVideoFrameDue += period;
-	    updateFlags = mpv_render_context_update (this->m_renderContext);
-	    hasNewFrame = (updateFlags & MPV_RENDER_UPDATE_FRAME) != 0;
-	    if (!hasNewFrame) {
-		break;
-	    }
-	}
-
-	// Not due yet: keep the frame queued and reuse the previous texture
-	if (!hasNewFrame || now + 0.001 < this->m_nextVideoFrameDue) {
+	if (VideoPacing::shouldWait (this->m_pacing, pacingNow, pacingPeriod)) {
 	    return;
 	}
-	this->m_nextVideoFrameDue += period;
+
+	if (VideoPacing::shouldSkip (this->m_pacing, pacingNow, pacingPeriod)) {
+	    int skip_render = 1;
+	    mpv_render_param skipParams[] { { MPV_RENDER_PARAM_SKIP_RENDERING, &skip_render },
+					    { MPV_RENDER_PARAM_INVALID, nullptr } };
+	    const bool skipped = mpv_render_context_render (this->m_renderContext, skipParams) >= 0;
+	    updateFlags = mpv_render_context_update (this->m_renderContext);
+	    hasNewFrame = (updateFlags & MPV_RENDER_UPDATE_FRAME) != 0;
+	    VideoPacing::onSkipped (this->m_pacing, skipped && hasNewFrame, pacingNow, pacingPeriod);
+	    if (!hasNewFrame) {
+		return;
+	    }
+	}
     }
 
     if (hasNewFrame) {
@@ -313,6 +305,9 @@ void GLPlayer::render () const {
     }
 
     mpv_render_context_render (this->m_renderContext, params);
+    if (this->m_untimed && pacingPeriod > 0.0) {
+	VideoPacing::onRendered (this->m_pacing, pacingNow, pacingPeriod);
+    }
     this->m_renderedFrame = true;
     ++this->m_frameSerial;
 }
@@ -497,10 +492,9 @@ void GLPlayer::stop () {
     this->m_renderedFrame = false;
     this->m_hasFrame = false;
     this->m_frameSerial = 0;
-    this->m_frameTimingInit = false;
     this->m_playbackRate = 1.0;
     this->m_videoFps = 0.0;
-    this->m_nextVideoFrameDue = 0.0;
+    VideoPacing::reset (this->m_pacing);
     this->m_renderWidth = 0;
     this->m_renderHeight = 0;
 }

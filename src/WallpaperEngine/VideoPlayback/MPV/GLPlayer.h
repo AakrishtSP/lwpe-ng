@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MemoryStreamProtocol.h"
+#include "VideoPacing.h"
 #include "WallpaperEngine/Render/RenderContext.h"
 
 #include <GL/glew.h>
@@ -95,9 +96,8 @@ protected:
     // Own wall-clock pacing for untimed texture videos so playback speed tracks the source fps
     // regardless of the engine refresh rate (mpv with block_for_target_time=0 otherwise advances
     // one frame per render call, playing 60 fps content at 144/165 fps).
-    mutable bool m_frameTimingInit = false;
+    mutable VideoPacing::State m_pacing = {};
     mutable double m_videoFps = 0.0;
-    mutable double m_nextVideoFrameDue = 0.0;
 };
 
 using GLPlayerUniquePtr = std::unique_ptr<GLPlayer>;

@@ -125,6 +125,7 @@ private:
     void destroyViewport (Output::WaylandOutputViewport* viewport);
 
     uint32_t m_frameCounter = 0;
+    double m_nextFrameDeadline = 0.0;
     ApplicationContext& m_context;
     WaylandMouseInput m_mouseInput;
 

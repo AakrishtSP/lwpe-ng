@@ -1,4 +1,5 @@
 #include "WaylandOpenGLDriver.h"
+#include "FramePacing.h"
 #include "Output/WaylandOutputSelection.h"
 #include "Output/WaylandOutputViewport.h"
 #include "VideoFactories.h"
@@ -612,7 +613,6 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
     }
     const float minimumTime = 1.0f / configuredFps;
     const float startTime = this->getRenderTime ();
-    // get the start time of the frame
 
     if (this->dispatchWaylandEvents () == -1) {
 	// the display is unusable after an error, so don't set up outputs on it
@@ -625,11 +625,21 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
 
     m_frameCounter++;
 
-    const float endTime = this->getRenderTime ();
-
-    // ensure the frame time is correct to not overrun FPS
-    if (!callbackPaced && (endTime - startTime) < minimumTime) {
-	usleep ((minimumTime - (endTime - startTime)) * CLOCKS_PER_SEC);
+    if (!callbackPaced) {
+	// Sleep on an absolute deadline so the per-loop work outside the measured render call
+	// (audio/input/config updates) does not push a 60 fps cap down to ~59.5 fps.
+	const double deadline
+	    = FramePacing::advanceDeadline (this->m_nextFrameDeadline, startTime, minimumTime);
+	this->m_nextFrameDeadline = deadline;
+	const float endTime = this->getRenderTime ();
+	if (static_cast<double> (endTime) < deadline) {
+	    const double sleepSeconds = deadline - static_cast<double> (endTime);
+	    if (sleepSeconds > 0.0) {
+		usleep (static_cast<useconds_t> (sleepSeconds * 1'000'000.0));
+	    }
+	}
+    } else {
+	this->m_nextFrameDeadline = 0.0;
     }
 }
 
