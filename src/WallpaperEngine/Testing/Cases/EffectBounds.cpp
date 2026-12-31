@@ -183,4 +183,28 @@ TEST_CASE ("Only the shipped shaders have a rule") {
     REQUIRE (shake != nullptr);
     CHECK (shake->maskSlot == 3);
     CHECK (shake->reach == Reach::ShakeAmplitude);
+
+    const auto* tint = findRule (0x44a654be156cd064ULL, 0xca2fda2a889f579fULL);
+
+    REQUIRE (tint != nullptr);
+    CHECK (tint->maskSlot == 1);
+    CHECK (tint->reach == Reach::None);
+}
+
+TEST_CASE ("blendModeAllowed rejects tint opacity-ignoring modes") {
+    const auto* tint = findRule (0x44a654be156cd064ULL, 0xca2fda2a889f579fULL);
+    const auto* shake = findRule (0x0eb29c3d2882f1ebULL, 0x313f7f4033a6ded3ULL);
+
+    REQUIRE (tint != nullptr);
+    REQUIRE (shake != nullptr);
+
+    for (int mode : { 0, 5, 10 }) {
+	CHECK_FALSE (blendModeAllowed (*tint, mode));
+    }
+    for (int mode : { 30, 1, 31 }) {
+	CHECK (blendModeAllowed (*tint, mode));
+    }
+    for (int mode : { 0, 5, 10 }) {
+	CHECK (blendModeAllowed (*shake, mode));
+    }
 }
