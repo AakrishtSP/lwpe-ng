@@ -119,6 +119,8 @@ public:
 	    bool effectBounds;
 	    /** If translated shader cache on disk should be skipped */
 	    bool noShaderCache;
+	    /** If built-in effect pass fusion should be disabled */
+	    bool noEffectFusion;
 	    /** The path to the assets folder */
 	    std::filesystem::path assets;
 	    /** Optional Unix socket path used for runtime control (lwpectl) */
@@ -279,6 +281,7 @@ public:
             .disableGodrays = false,
             .effectBounds = false,
             .noShaderCache = false,
+            .noEffectFusion = false,
             .assets = "",
             .controlSocket = "",
             .completions = "",

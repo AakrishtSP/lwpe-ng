@@ -1,6 +1,7 @@
 #include "CImage.h"
 #include "BasePassCache.h"
 #include "Effects/EffectBounds.h"
+#include "Effects/EffectFusion.h"
 #include "EffectFilter.h"
 #include "CompositeSize.h"
 #include "PuppetUv.h"
@@ -139,6 +140,256 @@ bool isGodraysEffect (const ImageEffect& effect) {
 }
 
 bool isMagentaNeonTint (const glm::vec3& color) { return color.r > 0.55f && color.g < 0.25f && color.b > 0.45f; }
+
+using FusionEffect = WallpaperEngine::Render::Objects::EffectFusion::Effect;
+using FusionKind = WallpaperEngine::Render::Objects::EffectFusion::Kind;
+using FusionConstant = WallpaperEngine::Render::Objects::EffectFusion::Constant;
+
+const WallpaperEngine::Data::Model::UserSetting* findConstantSetting (
+    const Effects::CPass* pass, const std::string& key
+) {
+    const auto& override = pass->getOverride ();
+    const auto oit = override.constants.find (key);
+    if (oit != override.constants.end () && oit->second != nullptr) return oit->second.get ();
+    const auto& materialPass = pass->getPass ();
+    const auto mit = materialPass.constants.find (key);
+    if (mit != materialPass.constants.end () && mit->second != nullptr) return mit->second.get ();
+    return nullptr;
+}
+
+bool resolveFloatConstant (const WallpaperEngine::Data::Model::UserSetting* setting, FusionConstant& c) {
+    if (setting == nullptr || setting->value == nullptr) return false;
+    const auto type = setting->value->getType ();
+    if (type == WallpaperEngine::Data::Model::DynamicValue::Float) {
+	c.dynamic = true;
+	c.value = setting->value.get ();
+	c.f = setting->value->getFloat ();
+	return true;
+    }
+    if (type == WallpaperEngine::Data::Model::DynamicValue::Int) {
+	// Only bake static integer literals; dynamic int-backed values keep original passes.
+	if (setting->property != nullptr) return false;
+	if (setting->value->getScriptSource ().has_value ()) return false;
+	c.dynamic = false;
+	c.value = nullptr;
+	c.f = static_cast<float> (setting->value->getInt ());
+	return true;
+    }
+    return false;
+}
+
+bool extractFusableBuiltIn (const Effects::CPass* pass, FusionEffect& out) {
+    if (pass == nullptr) return false;
+    const auto* shader = pass->getShader ();
+    if (shader == nullptr) return false;
+    const uint64_t vertDigest = shader->getVertex ().getFileDigest ();
+    const uint64_t fragDigest = shader->getFragment ().getFileDigest ();
+    const auto kind = WallpaperEngine::Render::Objects::EffectFusion::classifyBuiltIn (vertDigest, fragDigest);
+    if (!kind.has_value ()) return false;
+
+    if (pass->getTarget ().has_value ()) return false;
+    if (pass->getBlendingMode () != BlendingMode_Normal) return false;
+    if (pass->hasBinds ()) return false;
+    if (pass->hasGeometryCallback ()) return false;
+    if (pass->hasPreviousInput ()) return false;
+
+    const auto& materialPass = pass->getPass ();
+    if (!materialPass.textures.empty () || !materialPass.usertextures.empty ()) return false;
+
+    const auto& override = pass->getOverride ();
+    if (override.shaderOverride.has_value ()) return false;
+
+    out = FusionEffect {};
+    out.kind = kind.value ();
+
+    if (kind.value () == FusionKind::Tint) {
+	// combos
+	for (const auto& [key, _] : override.combos) {
+	    if (key != "BLENDMODE" && key != "MASK") return false;
+	}
+	for (const auto& [key, _] : materialPass.combos) {
+	    if (key != "BLENDMODE" && key != "MASK") return false;
+	}
+	const int blendMode = pass->getComboValue ("BLENDMODE");
+	const int maskCombo = pass->getComboValue ("MASK");
+	if (blendMode != 30) return false;
+	if (maskCombo != 0 && maskCombo != 1) return false;
+
+	// textures
+	for (const auto& [index, _] : override.textures) {
+	    if (index != 1) return false;
+	}
+	for (const auto& [index, _] : materialPass.textures) {
+	    if (index != 1) return false;
+	}
+	const bool hasMask = (override.textures.find (1) != override.textures.end ())
+	    || (materialPass.textures.find (1) != materialPass.textures.end ());
+	if (hasMask != (maskCombo == 1)) return false;
+
+	out.blendMode = blendMode;
+	out.mask = (maskCombo == 1);
+	if (hasMask) out.maskTexture = override.textures.count (1) ? override.textures.at (1) : materialPass.textures.at (1);
+
+	// constants: alpha, color
+	for (const auto& key : { std::string ("alpha"), std::string ("color") }) {
+	    const auto* setting = findConstantSetting (pass, key);
+	    FusionConstant c {};
+	    c.uniform = key == "alpha" ? "BlendAlpha" : "TintColor";
+	    if (key == "alpha") {
+		c.type = 0;
+		if (setting != nullptr) {
+		    if (!resolveFloatConstant (setting, c)) return false;
+		} else {
+		    c.dynamic = false;
+		    c.f = 1.0f;
+		}
+	    } else {
+		c.type = 2;
+		if (setting != nullptr) {
+		    if (setting->value == nullptr || setting->value->getType () != WallpaperEngine::Data::Model::DynamicValue::Vec3) return false;
+		    c.dynamic = true;
+		    c.value = setting->value.get ();
+		    c.v3 = setting->value->getVec3 ();
+		} else {
+		    c.dynamic = false;
+		    c.v3 = glm::vec3 (1.0f, 0.0f, 0.0f);
+		}
+	    }
+	    out.constants.push_back (c);
+	}
+    } else if (kind.value () == FusionKind::Scroll) {
+	// combos must be empty
+	if (!override.combos.empty () || !materialPass.combos.empty ()) return false;
+	// textures must be empty
+	if (!override.textures.empty () || !materialPass.textures.empty () || !override.usertextures.empty ()
+	    || !materialPass.usertextures.empty ()) {
+	    return false;
+	}
+	// constants
+	const std::vector<std::pair<std::string, int>> keys = { { "speedx", 0 }, { "speedy", 0 }, { "repeat", 1 } };
+	for (const auto& [key, type] : keys) {
+	    const auto* setting = findConstantSetting (pass, key);
+	    FusionConstant c {};
+	    if (key == "speedx") c.uniform = "ScrollX";
+	    else if (key == "speedy") c.uniform = "ScrollY";
+	    else c.uniform = "Scale";
+	    c.type = type;
+	    if (setting != nullptr) {
+		if (setting->value == nullptr) return false;
+		if (type == 0) {
+		    if (!resolveFloatConstant (setting, c)) return false;
+		} else {
+		    if (setting->value->getType () != WallpaperEngine::Data::Model::DynamicValue::Vec2) return false;
+		    c.dynamic = true;
+		    c.value = setting->value.get ();
+		    c.v2 = setting->value->getVec2 ();
+		}
+	    } else {
+		c.dynamic = false;
+		if (key == "speedx" || key == "speedy") c.f = 0.2f;
+		else c.v2 = glm::vec2 (1.0f, 1.0f);
+	    }
+	    out.constants.push_back (c);
+	}
+    } else if (kind.value () == FusionKind::Pulse) {
+	// combos
+	for (const auto& [key, _] : override.combos) {
+	    if (key != "AUDIOPROCESSING" && key != "BLENDMODE" && key != "PULSEALPHA" && key != "PULSECOLOR"
+		&& key != "MASK") {
+		return false;
+	    }
+	}
+	for (const auto& [key, _] : materialPass.combos) {
+	    if (key != "AUDIOPROCESSING" && key != "BLENDMODE" && key != "PULSEALPHA" && key != "PULSECOLOR"
+		&& key != "MASK") {
+		return false;
+	    }
+	}
+	const int audio = pass->getComboValue ("AUDIOPROCESSING");
+	const int blendMode = pass->getComboValue ("BLENDMODE");
+	const int pulseAlpha = pass->getComboValue ("PULSEALPHA");
+	const int pulseColor = pass->getComboValue ("PULSECOLOR");
+	const int maskCombo = pass->getComboValue ("MASK");
+	if (audio != 0) return false;
+	if (blendMode != 9) return false;
+	if (pulseColor != 1) return false;
+	if (pulseAlpha != 0 && pulseAlpha != 1) return false;
+	if (maskCombo != 0 && maskCombo != 1) return false;
+
+	// textures
+	for (const auto& [index, _] : override.textures) {
+	    if (index != 1 && index != 2) return false;
+	}
+	for (const auto& [index, _] : materialPass.textures) {
+	    if (index != 1 && index != 2) return false;
+	}
+	const bool hasNoise = (override.textures.find (1) != override.textures.end ())
+	    || (materialPass.textures.find (1) != materialPass.textures.end ());
+	const bool hasMask = (override.textures.find (2) != override.textures.end ())
+	    || (materialPass.textures.find (2) != materialPass.textures.end ());
+	if (hasMask != (maskCombo == 1)) return false;
+
+	out.blendMode = blendMode;
+	out.pulseAlpha = pulseAlpha;
+	out.pulseColor = pulseColor;
+	out.audioProcessing = audio;
+	out.mask = (maskCombo == 1);
+	out.noiseTexture = hasNoise ? (override.textures.count (1) ? override.textures.at (1) : materialPass.textures.at (1))
+				    : std::string ("util/noise");
+	if (hasMask) out.maskTexture = override.textures.count (2) ? override.textures.at (2) : materialPass.textures.at (2);
+
+	// constants
+	const std::vector<std::pair<std::string, int>> keys = {
+	    { "speed", 0 }, { "phase", 0 }, { "amount", 0 }, { "bounds", 1 }, { "noisespeed", 0 },
+	    { "noiseamount", 0 }, { "power", 0 }, { "tintlow", 2 }, { "tinthigh", 2 }
+	};
+	const std::map<std::string, std::string> uniformNames = {
+	    { "speed", "PulseSpeed" },   { "phase", "PulsePhase" },	  { "amount", "PulseAmount" },
+	    { "bounds", "PulseThresholds" }, { "noisespeed", "NoiseSpeed" }, { "noiseamount", "NoiseAmount" },
+	    { "power", "Power" },	  { "tintlow", "TintColor1" },	  { "tinthigh", "TintColor2" }
+	};
+	const std::map<std::string, float> floatDefaults = {
+	    { "speed", 3.0f }, { "phase", 0.0f }, { "amount", 1.0f }, { "noisespeed", 0.5f },
+	    { "noiseamount", 0.0f }, { "power", 1.0f }
+	};
+	for (const auto& [key, type] : keys) {
+	    const auto* setting = findConstantSetting (pass, key);
+	    FusionConstant c {};
+	    c.uniform = uniformNames.at (key);
+	    c.type = type;
+	    if (setting != nullptr) {
+		if (setting->value == nullptr) return false;
+		if (type == 0) {
+		    if (!resolveFloatConstant (setting, c)) return false;
+		} else if (type == 1) {
+		    if (setting->value->getType () != WallpaperEngine::Data::Model::DynamicValue::Vec2) return false;
+		    c.dynamic = true;
+		    c.value = setting->value.get ();
+		    c.v2 = setting->value->getVec2 ();
+		} else {
+		    if (setting->value->getType () != WallpaperEngine::Data::Model::DynamicValue::Vec3) return false;
+		    c.dynamic = true;
+		    c.value = setting->value.get ();
+		    c.v3 = setting->value->getVec3 ();
+		}
+	    } else {
+		c.dynamic = false;
+		if (type == 0) {
+		    auto it = floatDefaults.find (key);
+		    c.f = (it != floatDefaults.end ()) ? it->second : 0.0f;
+		} else if (type == 1) {
+		    c.v2 = glm::vec2 (0.0f, 1.0f);
+		} else {
+		    c.v3 = glm::vec3 (1.0f, 1.0f, 1.0f);
+		}
+	    }
+	    out.constants.push_back (c);
+	}
+    }
+
+    if (!WallpaperEngine::Render::Objects::EffectFusion::validateEffect (out)) return false;
+    return true;
+}
 
 std::optional<glm::vec3> findMagentaCompositeTint (const Image& image, const std::vector<int>& skippedEffectIds) {
     for (const auto& effect : image.effects) {
@@ -1313,6 +1564,7 @@ void CImage::setup () {
     const auto& appSettings = this->getScene ().getContext ().getApp ().getContext ().settings;
     const auto& debug = appSettings.render.debug;
     const bool disableGodrays = appSettings.general.disableGodrays;
+    const bool noEffectFusion = appSettings.general.noEffectFusion;
 
     // Texture-space puppet effects overwrite transparent atlas pixels too; zero their hidden RGB
     // so compressed/zero framebuffer memory stays compressible through the effect chain.
@@ -1640,6 +1892,88 @@ void CImage::setup () {
 	    std::nullopt, std::nullopt, std::nullopt
 	);
 	this->m_passes.push_back (this->m_puppetWarpPass);
+    }
+
+    if (!debug.baseOnly && !noEffectFusion && !this->isDependency () && !this->m_hasPuppetMesh) {
+	int fusedEffectSerial = 0;
+	const size_t passCount = this->m_passes.size ();
+	const size_t fusableLimit = (passCount == 0) ? 0 : (passCount - 1);
+	std::vector<Effects::CPass*> rebuilt;
+	if (!this->m_passes.empty ()) {
+	    rebuilt.push_back (this->m_passes.front ());
+	}
+	size_t i = (passCount == 0) ? 0 : 1;
+	while (i < fusableLimit) {
+	    FusionEffect candidate;
+	    if (extractFusableBuiltIn (this->m_passes[i], candidate)) {
+		std::vector<FusionEffect> runEffects;
+		std::vector<Effects::CPass*> runPasses;
+		size_t j = i;
+		while (j < fusableLimit && extractFusableBuiltIn (this->m_passes[j], candidate)) {
+		    FusionEffect desc;
+		    if (!extractFusableBuiltIn (this->m_passes[j], desc)) break;
+		    runEffects.push_back (std::move (desc));
+		    runPasses.push_back (this->m_passes[j]);
+		    ++j;
+		}
+		if (runEffects.size () >= 2) {
+		    WallpaperEngine::Render::Objects::EffectFusion::Output fusedOutput;
+		    WallpaperEngine::Render::Objects::EffectFusion::compose (runEffects, fusedOutput);
+
+		    const std::string shaderName = "effects/lwefusion_" + std::to_string (this->getId ()) + "_"
+			+ std::to_string (fusedEffectSerial++);
+
+		    const auto& assetLocator = this->getScene ().getScene ().project.assetLocator;
+		    assetLocator->addVirtualFile ("shaders/" + shaderName + ".vert", fusedOutput.vertex);
+		    assetLocator->addVirtualFile ("shaders/" + shaderName + ".frag", fusedOutput.fragment);
+
+		    auto virtualPass = std::make_unique<MaterialPass> (MaterialPass {
+			.blending = BlendingMode_Normal,
+			.cullmode = CullingMode_Disable,
+			.depthtest = DepthtestMode_Disabled,
+			.depthwrite = DepthwriteMode_Disabled,
+			.shader = shaderName,
+			.textures = fusedOutput.textures,
+			.usertextures = {},
+			.combos = {},
+			.constants = {},
+		    });
+		    const auto& config = *this->m_virtualPassess.emplace_back (std::move (virtualPass));
+		    auto* fusedPass = new Effects::CPass (
+			*this, std::make_shared<FBOProvider> (this), config, std::nullopt, std::nullopt, std::nullopt
+		    );
+		    for (const auto& binding : fusedOutput.dynamicBindings) {
+			if (binding.dynamic && binding.value != nullptr) {
+			    if (binding.type == 0) {
+				fusedPass->addUniform (binding.uniform, &binding.value->getFloat ());
+			    } else if (binding.type == 1) {
+				fusedPass->addUniform (binding.uniform, &binding.value->getVec2 ());
+			    } else if (binding.type == 2) {
+				fusedPass->addUniform (binding.uniform, &binding.value->getVec3 ());
+			    }
+			}
+		    }
+		    for (auto* oldPass : runPasses) {
+			delete oldPass;
+		    }
+		    rebuilt.push_back (fusedPass);
+		    i = j;
+		    continue;
+		}
+		// not enough to fuse; keep originals
+		for (size_t k = i; k < j; ++k) {
+		    rebuilt.push_back (this->m_passes[k]);
+		}
+		i = j;
+		continue;
+	    }
+	    rebuilt.push_back (this->m_passes[i]);
+	    ++i;
+	}
+	for (; i < passCount; ++i) {
+	    rebuilt.push_back (this->m_passes[i]);
+	}
+	this->m_passes.swap (rebuilt);
     }
 
     // if there's more than one pass the blendmode has to be moved from the beginning to the end

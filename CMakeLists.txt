@@ -491,6 +491,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Objects/Effects/CPass.cpp
     src/WallpaperEngine/Render/Objects/Effects/EffectBounds.h
     src/WallpaperEngine/Render/Objects/Effects/EffectBounds.cpp
+    src/WallpaperEngine/Render/Objects/Effects/EffectFusion.h
+    src/WallpaperEngine/Render/Objects/Effects/EffectFusion.cpp
 
     src/WallpaperEngine/WebBrowser/CEF/RenderHandler.cpp
     src/WallpaperEngine/WebBrowser/CEF/RenderHandler.h
@@ -643,6 +645,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/ParticleFilter.cpp
         src/WallpaperEngine/Testing/Cases/EffectFilter.cpp
         src/WallpaperEngine/Testing/Cases/EffectBounds.cpp
+        src/WallpaperEngine/Testing/Cases/EffectFusion.cpp
         src/WallpaperEngine/Testing/Cases/CursorSize.cpp
         src/WallpaperEngine/Testing/Cases/AudioSeek.cpp
         src/WallpaperEngine/Testing/Cases/ShaderCache.cpp

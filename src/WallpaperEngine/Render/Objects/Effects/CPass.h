@@ -67,7 +67,13 @@ public:
     [[nodiscard]] std::shared_ptr<const FBOProvider> getFBOProvider () const;
     [[nodiscard]] const CRenderable& getRenderable () const;
     [[nodiscard]] const MaterialPass& getPass () const;
+    [[nodiscard]] const ImageEffectPassOverride& getOverride () const;
+    [[nodiscard]] int getComboValue (const std::string& name) const;
     [[nodiscard]] std::optional<std::reference_wrapper<std::string>> getTarget () const;
+    [[nodiscard]] bool hasBinds () const;
+    [[nodiscard]] const TextureMap& getBinds () const;
+    [[nodiscard]] bool hasGeometryCallback () const;
+    [[nodiscard]] bool hasPreviousInput () const;
     [[nodiscard]] const CFBO* getDestination () const;
     [[nodiscard]] Render::Shaders::Shader* getShader () const;
     [[nodiscard]] GLuint getProgramID () const;
@@ -80,6 +86,7 @@ public:
 
     // Public uniform setters for external callers (pointer-based, updated per-frame)
     void addUniform (const std::string& name, const float* value, int count = 1);
+    void addUniform (const std::string& name, const glm::vec2* value);
     void addUniform (const std::string& name, const glm::vec3* value);
     void addUniform (const std::string& name, const glm::vec4* value);
     void addUniform (const std::string& name, const glm::mat4* value);
@@ -186,7 +193,6 @@ private:
     void addUniform (const std::string& name, glm::mat4 value);
     void addUniform (const std::string& name, const int* value, int count = 1);
     void addUniform (const std::string& name, const double* value, int count = 1);
-    void addUniform (const std::string& name, const glm::vec2* value);
     void addUniform (const std::string& name, const glm::mat3* value);
     void addUniform (const std::string& name, const int** value);
     void addUniform (const std::string& name, const double** value);
@@ -201,7 +207,6 @@ private:
     template <typename T> void addUniform (const std::string& name, UniformType type, T** value);
 
     void setupRenderFramebuffer () const;
-    [[nodiscard]] int getComboValue (const std::string& name) const;
     [[nodiscard]] const EffectBounds::Rule* regionRule () const;
     [[nodiscard]] std::shared_ptr<const TextureProvider> regionMask (const EffectBounds::Rule& rule) const;
     [[nodiscard]] const EffectBounds::TileMap* scanMaskTexture (const TextureProvider& mask);

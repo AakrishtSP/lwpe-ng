@@ -922,6 +922,11 @@ void CPass::setTexCoord (GLuint texcoord) { this->a_TexCoord = texcoord; }
 void CPass::setPosition (GLuint position) { this->a_Position = position; }
 
 const MaterialPass& CPass::getPass () const { return this->m_pass; }
+const ImageEffectPassOverride& CPass::getOverride () const { return this->m_override; }
+bool CPass::hasBinds () const { return !this->m_binds.empty (); }
+const TextureMap& CPass::getBinds () const { return this->m_binds; }
+bool CPass::hasGeometryCallback () const { return this->m_setupAttribsCallback != nullptr || this->m_drawGeometryCallback != nullptr; }
+bool CPass::hasPreviousInput () const { return this->m_previousInput != nullptr; }
 
 std::optional<std::reference_wrapper<std::string>> CPass::getTarget () const { return this->m_target; }
 

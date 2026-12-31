@@ -787,6 +787,11 @@ void ApplicationContext::loadSettingsFromArgv () {
 	.flag ()
 	.action ([this] (const std::string& value) -> void { this->settings.general.effectBounds = true; });
 
+    configurationGroup.add_argument ("--no-effect-fusion")
+	.help ("Disables fusion of built-in effect passes")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.general.noEffectFusion = true; });
+
     configurationGroup.add_argument ("--disable-mouse")
 	.help ("Disables mouse interaction with the backgrounds")
 	.flag ()
