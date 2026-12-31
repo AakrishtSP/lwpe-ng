@@ -1,84 +1,87 @@
+<p align="center"><img src="assets/logo.svg" alt="lwpe-ng" width="120"></p>
+
+<h1 align="center">lwpe-ng</h1>
+
+<p align="center"><b>Wallpaper Engine on Linux, minus the stutter.</b><br>Run Steam Workshop live wallpapers on Wayland natively — tuned for AMD iGPUs, with live control from the shell.</p>
+
 <p align="center">
-	<a href="https://github.com/Almamu/linux-wallpaperengine/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Almamu/linux-wallpaperengine" /></a>
-    <a href="https://github.com/Almamu/linux-wallpaperengine/actions?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/Almamu/linux-wallpaperengine/cmake.yml?branch=main" /></a>
-    <img src="https://img.shields.io/coderabbit/prs/github/Almamu/linux-wallpaperengine?utm_source=oss&utm_medium=github&utm_campaign=Almamu%2Flinux-wallpaperengine&labelColor=171717&color=FF570A&link=https%3A%2F%2Fcoderabbit.ai&label=CodeRabbit+Reviews" />
-    <a href="https://github.com/Almamu/linux-wallpaperengine/pulse"><img src="https://img.shields.io/endpoint?url=https://ghloc.vercel.app/api/Almamu/linux-wallpaperengine/badge?filter=.cpp$,.h$&style=flat&logoColor=white&label=Lines of Code" /></a>
-	<a href="https://www.codefactor.io/repository/github/almamu/linux-wallpaperengine"><img src="https://img.shields.io/codefactor/grade/github/Almamu/linux-wallpaperengine" /></a>
-	<a href="https://github.com/Almamu/linux-wallpaperengine/graphs/commit-activity"><img src="https://img.shields.io/github/commit-activity/m/Almamu/linux-wallpaperengine" /></a>
-	<a href="https://github.com/Almamu/linux-wallpaperengine/graphs/contributors"><img src="https://img.shields.io/github/contributors/Almamu/linux-wallpaperengine" /></a>
-	<a href="https://github.com/Almamu/linux-wallpaperengine/issues"><img src="https://img.shields.io/github/issues-raw/Almamu/linux-wallpaperengine" /></a>
-	<a href="https://github.com/Almamu/linux-wallpaperengine/issues?q=is%3Aissue+is%3Aopen+label%3A%22help%20wanted%22"><img src="https://img.shields.io/github/issues/Almamu/linux-wallpaperengine/help%20wanted?color=green" alt="help wanted"></a>
-    <a href="https://wpengine.alma.mu/"><img src="https://img.shields.io/badge/showcase_gallery-blue" alt="Showcase gallery" /></a>
-    <a href="https://deepwiki.com/Almamu/linux-wallpaperengine"><img src="https://img.shields.io/badge/Deepwiki-Almamu%2Flinux--wallpaperengine-blue?logo=data%3Aimage%2Fpng%3Bbase64%2CiVBORw0KGgoAAAANSUhEUgAAACwAAAAyCAYAAAAnWDnqAAAAAXNSR0IArs4c6QAAA05JREFUaEPtmUtyEzEQhtWTQyQLHNak2AB7ZnyXZMEjXMGeK%2FAIi%2BQuHrMnbChYY7MIh8g01fJoopFb0uhhEqqcbWTp06%2Fuv1saEDv4O3n3dV60RfP947Mm9%2FSQc0ICFQgzfc4CYZoTPAswgSJCCUJUnAAoRHOAUOcATwbmVLWdGoH%2F%2FPB8mnKqScAhsD0kYP3j%2FYt5LPQe2KvcXmGvRHcDnpxfL2zOYJ1mFwrryWTz0advv1Ut4CJgf5uhDuDj5eUcAUoahrdY%2F56ebRWeraTjMt%2F00Sh3UDtjgHtQNHwcRGOC98BJEAEymycmYcWwOprTgcB6VZ5JK5TAJ%2BfXGLBm3FDAmn6oPPjR4rKCAoJCal2eAiQp2x0vxTPB3ALO2CRkwmDy5WohzBDwSEFKRwPbknEggCPB%2FimwrycgxX2NzoMCHhPkDwqYMr9tRcP5qNrMZHkVnOjRMWwLCcr8ohBVb1OMjxLwGCvjTikrsBOiA6fNyCrm8V1rP93iVPpwaE%2BgO0SsWmPiXB%2Bjikdf6SizrT5qKasx5j8ABbHpFTx%2BvFXp9EnYQmLx02h1QTTrl6eDqxLnGjporxl3NL3agEvXdT0WmEost648sQOYAeJS9Q7bfUVoMGnjo4AZdUMQku50McDcMWcBPvr0SzbTAFDfvJqwLzgxwATnCgnp4wDl6Aa%2BAx283gghmj%2Bvj7feE2KBBRMW3FzOpLOADl0Isb5587h%2FU4gGvkt5v60Z1VLG8BhYjbzRwyQZemwAd6cCR5%2FXFWLYZRIMpX39AR0tjaGGiGzLVyhse5C9RKC6ai42ppWPKiBagOvaYk8lO7DajerabOZP46Lby5wKjw1HCRx7p9sVMOWGzb%2FvA1hwiWc6jm3MvQDTogQkiqIhJV0nBQBTU%2B3okKCFDy9WwferkHjtxib7t3xIUQtHxnIwtx4mpg26%2FHfwVNVDb4oI9RHmx5WGelRVlrtiw43zboCLaxv46AZeB3IlTkwouebTr1y2NjSpHz68WNFjHvupy3q8TFn3Hos2IAk4Ju5dCo8B3wP7VPr%2FFGaKiG%2BT%2Bv%2BTQqIrOqMTL1VdWV1DdmcbO8KXBz6esmYWYKPwDL5b5FA1a0hwapHiom0r%2FcKaoqr%2B27%2FXcrS5UwSMbQAAAABJRU5ErkJggg%3D%3D" alt="DeepWiki documentation" /></a>
+  <a href="https://aur.archlinux.org/packages/lwpe-ng-git"><img src="https://img.shields.io/aur/version/lwpe-ng-git?style=for-the-badge&logo=archlinux&logoColor=white&label=AUR&color=1793D1" alt="AUR version"></a>
+  <a href="https://github.com/AakrishtSP/lwpe-ng/actions/workflows/cmake.yml"><img src="https://img.shields.io/github/actions/workflow/status/AakrishtSP/lwpe-ng/cmake.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
+  <a href="https://github.com/AakrishtSP/lwpe-ng/graphs/commit-activity"><img src="https://img.shields.io/github/commit-activity/m/AakrishtSP/lwpe-ng?style=for-the-badge&logo=git&logoColor=white&label=commits&color=6E5494" alt="Commit activity"></a>
+  <a href="https://github.com/AakrishtSP/lwpe-ng/stargazers"><img src="https://img.shields.io/github/stars/AakrishtSP/lwpe-ng?style=for-the-badge&logo=github&color=E3B341" alt="Stars"></a>
+</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/Wayland-%7C%20X11-3584E4?style=flat-square" alt="Wayland | X11">
+  <img src="https://img.shields.io/badge/made%20with-C%2B%2B%20%2F%20OpenGL-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C++ / OpenGL">
+  <img src="https://img.shields.io/badge/tuned%20for-AMD%20iGPU-ED1C24?style=flat-square&logo=amd&logoColor=white" alt="Tuned for AMD iGPU">
+  <img src="https://img.shields.io/badge/license-GPL--3.0-555?style=flat-square" alt="License GPL-3.0">
+  <a href="https://github.com/AakrishtSP/lwpe-ng/issues"><img src="https://img.shields.io/github/issues-raw/AakrishtSP/lwpe-ng?style=flat-square" alt="Issues"></a>
 </p>
 
-# 🖼️ Linux Wallpaper Engine (ng)
+<p align="center">
+  <a href="https://aur.archlinux.org/packages/lwpe-ng-git"><b>Install from AUR</b></a> ·
+  <a href="#install">Install</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
+  <a href="#common-issues">Common issues</a> ·
+  <a href="#why-this-fork">Why this fork</a> ·
+  <a href="#special-thanks">Special thanks</a>
+</p>
 
-> **This is a community fork** of [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine). It started by pulling in open upstream pull requests that fix real problems, but it is no longer waiting on upstream: it carries its own fixes and keeps updating independently. If upstream's `next-v2` rewrite lands and solves most of the problems, this fork may wind down, but until then it keeps going. Report bugs here first; if a bug also happens with upstream, report it there too.
+<p align="center"><img src="docs/images/example.gif" alt="A Wallpaper Engine scene running with lwpe-ng" width="100%"></p>
+
+> [!WARNING]
+> **You need Wallpaper Engine from Steam.** The engine loads assets and scenes installed by the official Wallpaper Engine client; without them most backgrounds will not run. X11 also needs a compositor-free desktop background. This is an educational project that evolved into a functional OpenGL wallpaper engine — expect some limitations and quirks.
 >
-> What this fork adds on top of upstream:
-> - **Scenes:** particles work again with the Dec 2026 Wallpaper Engine assets (#763), `ropetrail` particles draw per-particle trails instead of connecting every particle into screen-spanning lines, flipped image layers such as reflections (#764), puppet-animated characters (#750), hidden layers that other layers are built from, point lights and layer opacity (#762, #749), Workshop shaders that rely on HLSL leniencies (#751), parallax depth (#741), scene scripts that read user properties (#757, #758).
-> - **Text:** correct size including scaled-down clock and date text (so lines no longer overlap), position, parent transforms and rotation (#716, #750, #759).
-> - **Display:** 16:9 wallpapers on 16:10 screens clip or letterbox to the monitor aspect instead of smearing the first/last pixel row into the leftover bands.
-> - **Wayland:** wallpaper comes back after a monitor reconnects (#723), no surface resize on mode changes (#736), `--fullscreen-pause-per-monitor` (#705), `--fullscreen-pause-any-window` for tiling compositors (pauses while any window is focused, resumes on empty workspaces and when Hyprland hides a special workspace), pause and resume with `SIGUSR1`/`SIGUSR2` (#754).
-> - **Video and web:** fixed GL fence leak (#696), one decoder shared by screens showing the same video (#756), video in web wallpapers (#729), web wallpapers working on Wayland (#687), audio queueing (#740), `--screenshot` waiting for the first video frame (#701).
-> - **Stability:** runs without a D-Bus session bus (#726), media polling every 2 s instead of every frame (#738), no crash on bad JSON values (#721), hardened file parsers (#631), better colour and vector parsing (#715, #719).
->
-> This fork is developed and tested on Wayland. X11-only pull requests are not taken, apart from one small fullscreen-detection fix (#748) that merged cleanly.
+> This is an unofficial community fork, not affiliated with Valve or Wallpaper Engine.
+
+> [!NOTE]
+> This fork is developed and tested on Wayland (Hyprland). X11-only pull requests are not taken, apart from one small fullscreen-detection fix (#748) that merged cleanly.
+
+<details>
+<summary><b>Table of contents</b></summary>
+
+- [Why this fork](#why-this-fork)
+- [See it](#see-it)
+- [Install](#install)
+- [System requirements](#system-requirements)
+- [Usage](#usage)
+- [Runtime configuration and lwpectl](#runtime-configuration-and-lwpectl)
+- [Pausing from other programs](#pausing-from-other-programs)
+- [Examples](#examples)
+- [Wayland & X11 support](#wayland--x11-support)
+- [Benchmarks](#benchmarks)
+- [Common issues](#common-issues)
+- [Special thanks](#special-thanks)
+- [License](#license)
+
+</details>
+
+## Why this fork
+
+**This is a community fork** of [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine). It started by pulling in open upstream pull requests that fix real problems, but it is no longer waiting on upstream: it carries its own fixes and keeps updating independently. If upstream's `next-v2` rewrite lands and solves most of the problems, this fork may wind down, but until then it keeps going. Report bugs here first; if a bug also happens with upstream, report it there too.
+
+What this fork adds on top of upstream:
+
+- **Scenes:** particles work again with the Dec 2026 Wallpaper Engine assets (#763), `ropetrail` particles draw per-particle trails instead of connecting every particle into screen-spanning lines, flipped image layers such as reflections (#764), puppet-animated characters (#750), hidden layers that other layers are built from, point lights and layer opacity (#762, #749), Workshop shaders that rely on HLSL leniencies (#751), parallax depth (#741), scene scripts that read user properties (#757, #758).
+- **Text:** correct size including scaled-down clock and date text (so lines no longer overlap), position, parent transforms and rotation (#716, #750, #759).
+- **Display:** 16:9 wallpapers on 16:10 screens clip or letterbox to the monitor aspect instead of smearing the first/last pixel row into the leftover bands.
+- **Wayland:** wallpaper comes back after a monitor reconnects (#723), no surface resize on mode changes (#736), `--fullscreen-pause-per-monitor` (#705), `--fullscreen-pause-any-window` for tiling compositors (pauses while any window is focused, resumes on empty workspaces and when Hyprland hides a special workspace), pause and resume with `SIGUSR1`/`SIGUSR2` (#754).
+- **Video and web:** fixed GL fence leak (#696), one decoder shared by screens showing the same video (#756), video in web wallpapers (#729), web wallpapers working on Wayland (#687), audio queueing (#740), `--screenshot` waiting for the first video frame (#701).
+- **Stability:** runs without a D-Bus session bus (#726), media polling every 2 s instead of every frame (#738), no crash on bad JSON values (#721), hardened file parsers (#631), better colour and vector parsing (#715, #719).
 
 Bring **Wallpaper Engine**-style live wallpapers to Linux! This project allows you to run animated wallpapers from Steam’s Wallpaper Engine right on your desktop.
 
-> ⚠️ This is an educational project that evolved into a functional OpenGL-based wallpaper engine for Linux. Expect some limitations and quirks!
+## See it
 
----
+![example1](docs/images/example.gif)
+![example2](docs/images/example2.gif)
 
-## 📦 System Requirements
+Want to see more examples of backgrounds that work? Head over to the [project's website](https://wpengine.alma.mu/#showcase).
 
-To compile and run this, you'll need:
+## Install
 
-- OpenGL 3.3 support
-- CMake
-- LZ4, Zlib
-- SDL2
-- FFmpeg
-- X11 or Wayland
-- Xrandr (for X11)
-- GLFW3, GLEW, GLUT, GLM
-- MPV
-- PulseAudio
-- FFTW3
-
-Install the required dependencies on Ubuntu/Debian-based systems:
-
-### Ubuntu 22.04
-```bash
-sudo apt-get update
-sudo apt-get install build-essential cmake libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libglew-dev freeglut3-dev libsdl2-dev liblz4-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libxxf86vm-dev libglm-dev libglfw3-dev libmpv-dev mpv libmpv1 libpulse-dev libpulse0 libfftw3-dev libfreetype-dev
-```
-
-### Ubuntu 24.04
-```bash
-sudo apt-get update
-sudo apt-get install build-essential cmake libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libglew-dev freeglut3-dev libsdl2-dev liblz4-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libxxf86vm-dev libglm-dev libglfw3-dev libmpv-dev mpv libmpv2 libpulse-dev libpulse0 libfftw3-dev libfreetype-dev
-```
-
-### Alt linux
-```bash
-sudo epm update
-sudo epm install gcc-c++ make cmake libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libGL-devel libGLEW-devel freeglut-devel libSDL2-devel liblz4-devel libavcodec-devel libavformat-devel libavutil-devel libswscale-devel libXxf86vm-devel libglm-devel libglfw3-devel libmpv-devel mpv libpulseaudio-devel libpulseaudio libfftw3-devel libpng-devel libffi-devel libswresample-devel libgmpxx-devel
-```
-
-Install the required dependencies on RHEL/Fedora-based systems:
-
-### Fedora 42
-```bash
-sudo dnf update
-sudo dnf install gcc g++ cmake libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel mesa-libGL-devel glew-devel freeglut-devel SDL2-devel lz4-devel ffmpeg ffmpeg-free-devel libXxf86vm-devel glm-devel glfw-devel mpv mpv-devel pulseaudio-libs-devel fftw-devel gmp-devel
-```
-
----
-
-## 🐧 Arch Linux Users
+### Arch Linux (AUR)
 
 You can install this directly from the AUR using your favorite AUR helper:
 
@@ -86,20 +89,14 @@ You can install this directly from the AUR using your favorite AUR helper:
 yay -S lwpe-ng-git
 ```
 
+> [!NOTE]
 > This builds the latest `main` of this fork. It provides the same `linux-wallpaperengine` command, so tools such as the DankMaterialShell plugin keep working, and it replaces `linux-wallpaperengine-git` (upstream's package) if you have it installed. It also installs the shorter aliases `lwpe` and `lwpe-ng`, the `lwpectl` control client, shell completions, and man pages (`man lwpe`, `man lwpectl`). The packaging file is in [`packaging/archlinux/PKGBUILD`](packaging/archlinux/PKGBUILD).
 
-**Note:** You’ll still need assets from the official Wallpaper Engine (via Steam). See below for details.
-
----
-
-## 🚀 Getting Started
-
-### 1. Get Wallpaper Engine Assets
+### Get Wallpaper Engine assets
 
 You **must own and install Wallpaper Engine** via Steam. This provides the required assets used by many backgrounds.
 
-Right now the application will automatically detect everything for you as long as the official Wallpaper Engine is installed
-in one of these locations:
+Right now the application will automatically detect everything for you as long as the official Wallpaper Engine is installed in one of these locations:
 
 ```
 ~/.steam/steam/steamapps/common
@@ -108,13 +105,13 @@ in one of these locations:
 ~/snap/steam/common/.local/share/Steam/steamapps/common
 ```
 
-> ✅ If Wallpaper Engine is installed in one of these paths, the assets will be detected automatically!
+> [!TIP]
+> If Wallpaper Engine is installed in one of these paths, the assets will be detected automatically.
 
----
-
-#### ❗ If Assets Aren’t Found Automatically
+#### If assets aren't found automatically
 
 If the assets are not detected automatically, you'll see a message like this:
+
 ```
 Cannot find a valid assets folder, resolved to 'assets'
 ```
@@ -126,14 +123,15 @@ You can copy the `assets` folder manually:
 3. Paste it into the same folder where the `linux-wallpaperengine` binary is located (build/output if you followed the build instructions)
 
 Another option is to specify the path manually with the `--assets-dir` option, like this:
+
 ```bash
 linux-wallpaperengine --assets-dir /path/to/assets
 ```
----
 
-### 2. Build from Source
+### Build from source
 
-> ⚠️ If you installed the AUR package mentioned before, you can skip this step.
+> [!NOTE]
+> If you installed the AUR package, you can skip this step.
 
 Clone the repo:
 
@@ -150,12 +148,53 @@ cmake -DCMAKE_BUILD_TYPE='Release' ..
 make
 ```
 
-Once the build process is finished, this should create a new `output` folder containing the app and all the required
-support files to run.
+Once the build process is finished, this should create a new `output` folder containing the app and all the required support files to run.
 
----
+## System requirements
 
-## 🧪 Usage
+To compile and run this, you'll need:
+
+- OpenGL 3.3 support
+- CMake
+- LZ4, Zlib
+- SDL2
+- FFmpeg
+- X11 or Wayland
+- Xrandr (for X11)
+- GLFW3, GLEW, GLUT, GLM
+- MPV
+- PulseAudio
+- FFTW3
+
+### Ubuntu 22.04
+
+```bash
+sudo apt-get update
+sudo apt-get install build-essential cmake libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libglew-dev freeglut3-dev libsdl2-dev liblz4-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libxxf86vm-dev libglm-dev libglfw3-dev libmpv-dev mpv libmpv1 libpulse-dev libpulse0 libfftw3-dev libfreetype-dev
+```
+
+### Ubuntu 24.04
+
+```bash
+sudo apt-get update
+sudo apt-get install build-essential cmake libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libglew-dev freeglut3-dev libsdl2-dev liblz4-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libxxf86vm-dev libglm-dev libglfw3-dev libmpv-dev mpv libmpv2 libpulse-dev libpulse0 libfftw3-dev libfreetype-dev
+```
+
+### Alt Linux
+
+```bash
+sudo epm update
+sudo epm install gcc-c++ make cmake libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libGL-devel libGLEW-devel freeglut-devel libSDL2-devel liblz4-devel libavcodec-devel libavformat-devel libavutil-devel libswscale-devel libXxf86vm-devel libglm-devel libglfw3-devel libmpv-devel mpv libpulseaudio-devel libpulseaudio libfftw3-devel libpng-devel libffi-devel libswresample-devel libgmpxx-devel
+```
+
+### Fedora 42
+
+```bash
+sudo dnf update
+sudo dnf install gcc g++ cmake libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel mesa-libGL-devel glew-devel freeglut-devel SDL2-devel lz4-devel ffmpeg ffmpeg-free-devel libXxf86vm-devel glm-devel glfw-devel mpv mpv-devel pulseaudio-libs-devel fftw-devel gmp-devel
+```
+
+## Usage
 
 Basic syntax:
 
@@ -164,10 +203,9 @@ linux-wallpaperengine [options] <background_id or path>
 ```
 
 You can use either:
+
 - A Steam Workshop ID (e.g. `1845706469`)
 - A path to a background folder
-
----
 
 ### What about a GUI?
 
@@ -181,7 +219,7 @@ If you're one of those developers, feel free to open an issue to get your projec
 - [linux-wallpaperengine-controllfer for Noctalia Shell](https://noctalia.dev/plugins/linux-wallpaperengine-controller/) by @PaloMiku
 - [waypaper](https://github.com/anufrievroman/waypaper) by @anufrievroman
 
-### 🔧 Common Options
+### Common options
 
 | Option | Description |
 |--------|-------------|
@@ -228,14 +266,11 @@ If you're one of those developers, feel free to open an issue to get your projec
 | `--control-socket <path>` | Unix socket for `lwpectl` (default: `$XDG_RUNTIME_DIR/lwpe-ng/<pid>.sock`) |
 | `--completions <shell>` | Print shell completions for `bash`, `zsh`, or `fish` and exit |
 
-### ⚙️ Runtime configuration and `lwpectl`
+## Runtime configuration and lwpectl
 
-`lwpe-ng` can be driven by a declarative config file, similar to Hyprland + `hyprctl`. Settings are
-applied live where the engine supports it; changing them does not restart the wallpaper process.
+`lwpe-ng` can be driven by a declarative config file, similar to Hyprland + `hyprctl`. Settings are applied live where the engine supports it; changing them does not restart the wallpaper process.
 
-Default config path: `$XDG_CONFIG_HOME/lwpe-ng/lwpe.conf` (or `~/.config/lwpe-ng/lwpe.conf`). Use
-`--config <path>` to choose another file or `--no-config` to ignore it. CLI flags override config values
-at startup.
+Default config path: `$XDG_CONFIG_HOME/lwpe-ng/lwpe.conf` (or `~/.config/lwpe-ng/lwpe.conf`). Use `--config <path>` to choose another file or `--no-config` to ignore it. CLI flags override config values at startup.
 
 ```
 # ~/.config/lwpe-ng/lwpe.conf
@@ -256,21 +291,14 @@ playback_rate = 1.0
 ```
 
 Runtime settings (live-updatable by `lwpectl`, `reload`, and automatic config-file watching):
-`position_x`, `position_y`, `flip_x`, `flip_y`, `playback_rate`, `antialias`, `image_filter`,
-`filter_strength`, `brightness`, `contrast`, `saturation`, `hue_shift`, `fps`, `volume`,
-`disable_mouse`, `disable_parallax`.
+`position_x`, `position_y`, `flip_x`, `flip_y`, `playback_rate`, `antialias`, `image_filter`, `filter_strength`, `brightness`, `contrast`, `saturation`, `hue_shift`, `fps`, `volume`, `disable_mouse`, `disable_parallax`.
 
 Startup-only keys (accepted in the config file; changing them at runtime requires restarting the engine):
-`background`, `monitor`, `scaling`, `clamp`, `silent`, `hwdec`, `disable_particles`, `no_automute`,
-`no_audio_processing`, `no_fullscreen_pause`, `fullscreen_pause_only_active`, `pause_on_any_window`,
-`pause_on_tiled_only`, `fullscreen_pause_ignore_appid`.
+`background`, `monitor`, `scaling`, `clamp`, `silent`, `hwdec`, `disable_particles`, `no_automute`, `no_audio_processing`, `no_fullscreen_pause`, `fullscreen_pause_only_active`, `pause_on_any_window`, `pause_on_tiled_only`, `fullscreen_pause_ignore_appid`.
 
-`monitor = <screen>, <background>[, <scaling>[, <clamp>]]` can be repeated to declare backgrounds per
-screen at startup; if `--screen-root`/`--screen-span` is passed on the CLI, those override config monitor
-lines. `background = <id-or-path>` sets the default background.
+`monitor = <screen>, <background>[, <scaling>[, <clamp>]]` can be repeated to declare backgrounds per screen at startup; if `--screen-root`/`--screen-span` is passed on the CLI, those override config monitor lines. `background = <id-or-path>` sets the default background.
 
-The engine watches the config file and applies changed runtime values automatically, and `lwpectl` talks
-to the running engine over its Unix socket:
+The engine watches the config file and applies changed runtime values automatically, and `lwpectl` talks to the running engine over its Unix socket:
 
 ```bash
 lwpectl set flip_x true brightness 1.1      # live update (no instance: add --pid <pid>)
@@ -282,20 +310,13 @@ lwpectl save                                # write current runtime settings bac
 lwpectl --pid 1234 set image_filter ""      # target a specific engine process
 ```
 
-`scene` swaps the background in the running engine without restarting the process; optional JSON
-property overrides, scaling mode, and trailing runtime key/value pairs are applied in the same call.
-This is what the DMS plugin uses for seamless scene and scene-property changes.
+`scene` swaps the background in the running engine without restarting the process; optional JSON property overrides, scaling mode, and trailing runtime key/value pairs are applied in the same call. This is what the DMS plugin uses for seamless scene and scene-property changes.
 
-`save` writes only the managed runtime keys back to the config file; comments, `monitor` lines, and
-other config lines are preserved. If `lwpectl` is not in `PATH`, `linux-wallpaperengine ctl <args>` is
-equivalent. `save` does not change monitor/background declarations — restart the engine for startup-only
-changes.
+`save` writes only the managed runtime keys back to the config file; comments, `monitor` lines, and other config lines are preserved. If `lwpectl` is not in `PATH`, `linux-wallpaperengine ctl <args>` is equivalent. `save` does not change monitor/background declarations — restart the engine for startup-only changes.
 
-Shell completions can be generated with `linux-wallpaperengine --completions bash|zsh|fish` and
-`lwpectl --completions bash|zsh|fish`; the Arch package generates and installs them for
-`linux-wallpaperengine`, `lwpe`, `lwpe-ng`, and `lwpectl`.
+Shell completions can be generated with `linux-wallpaperengine --completions bash|zsh|fish` and `lwpectl --completions bash|zsh|fish`; the Arch package generates and installs them for `linux-wallpaperengine`, `lwpe`, `lwpe-ng`, and `lwpectl`.
 
-### ⏸️ Pausing from other programs
+## Pausing from other programs
 
 Once the wallpaper is running, send `SIGUSR1` to pause it and, later, `SIGUSR2` to resume it:
 
@@ -326,67 +347,72 @@ Signal the process you started rather than using `pkill`: web wallpapers start C
 
 Prefer this to `SIGSTOP`/`SIGCONT`. A stopped process can't service its audio streams, which can leave PipeWire waiting on it, and a video's audio clock keeps running on the sound server, so the video fast-forwards to catch up once it's continued.
 
----
+## Examples
 
-### 💡 Examples
+### Run a background by ID
 
-#### Run a background by ID
 ```bash
 linux-wallpaperengine 1845706469
 ```
 
-#### Run a background from a folder
+### Run a background from a folder
+
 ```bash
 linux-wallpaperengine ~/backgrounds/1845706469/
 ```
 
-#### Assign backgrounds to screens with scaling
+### Assign backgrounds to screens with scaling
+
 ```bash
 linux-wallpaperengine \
   --scaling stretch --screen-root eDP-1 --bg 2667198601 \
   --scaling fill --screen-root HDMI-1 --bg 2667198602
 ```
 
-#### Stretch one wallpaper across multiple monitors
+### Stretch one wallpaper across multiple monitors
+
 ```bash
 linux-wallpaperengine \
   --scaling fill --screen-span HDMI-A-1,DP-2,DP-3 --bg 1845706469
 ```
 
-#### Run a background on a monitor and set the wayland layer to `background`
+### Run a background on a monitor and set the wayland layer to `background`
+
 ```bash
 linux-wallpaperengine \
   --layer background --screen-root eDP-1 --bg 2667198601
 ```
 
-#### Run in a window
+### Run in a window
+
 ```bash
 linux-wallpaperengine --window 0x0x1280x720 1845706469
 ```
 
-#### Limit FPS to save power
+### Limit FPS to save power
+
 ```bash
 linux-wallpaperengine --fps 30 1845706469
 ```
 
-#### Take a screenshot
+### Take a screenshot
+
 ```bash
 linux-wallpaperengine --screenshot ~/wallpaper.png 1845706469
 ```
 
-`--screenshot-delay` sets the minimum number of rendered frames to wait before capturing. Video
-wallpapers additionally wait until the video backend produced its first frame, so screenshots of
-video backgrounds are not captured before anything was decoded.
+`--screenshot-delay` sets the minimum number of rendered frames to wait before capturing. Video wallpapers additionally wait until the video backend produced its first frame, so screenshots of video backgrounds are not captured before anything was decoded.
 
-This can be useful as output for pywal or other color systems that use images as basis to generate a set of colors
-to apply to your system.
+This can be useful as output for pywal or other color systems that use images as basis to generate a set of colors to apply to your system.
 
-#### View and change properties
+### View and change properties
+
 ```bash
 linux-wallpaperengine --list-properties 2370927443
 ```
 
 The output includes all the relevant information for each of the different properties:
+
 ```
 barcount - slider
 	Description: Bar Count
@@ -436,35 +462,23 @@ visualizerwidth - slider
 	Step: 0.01
 ```
 
-Any of these values can be modified with the --set-property switch. Say you want to enable the bloom in this background, you would do so like this:
+Any of these values can be modified with the `--set-property` switch. Say you want to enable the bloom in this background, you would do so like this:
+
 ```
 linux-wallpaperengine --set-property bloom=1 2370927443
 ```
 
----
-
-## 🧪 Wayland & X11 Support
+## Wayland & X11 support
 
 - **Wayland**: Works with compositors that support `wlr-layer-shell-unstable`. Uses `xdg-output-unstable-v1` for accurate monitor positioning (required for `--screen-span`).
 - **X11**: Requires XRandr. Use `--screen-root <screen_name>` (as shown in `xrandr`).
 
-> ⚠ For X11 users: Currently doesn't work if a compositor or desktop environment (e.g. GNOME, KDE, Nautilus) is drawing the background.
+> [!WARNING]
+> For X11 users: currently doesn't work if a compositor or desktop environment (e.g. GNOME, KDE, Nautilus) is drawing the background.
 
----
+## Benchmarks
 
-## 🌈 Example Backgrounds
-
-![example1](docs/images/example.gif)
-![example2](docs/images/example2.gif)
-
-Want to see more examples of backgrounds that work? Head over to the [project's website](https://wpengine.alma.mu/#showcase)
-
-## 📊 Benchmarks
-
-On an AMD Radeon 780M iGPU at 2560×1600 @ 165 Hz (Hyprland, SDR), the heavy
-4K audio-reactive Workshop scene
-[Elaina (3470764447)](https://steamcommunity.com/sharedfiles/filedetails/?id=3470764447)
-runs at:
+On an AMD Radeon 780M iGPU at 2560×1600 @ 165 Hz (Hyprland, SDR), the heavy 4K audio-reactive Workshop scene [Elaina (3470764447)](https://steamcommunity.com/sharedfiles/filedetails/?id=3470764447) runs at:
 
 | Build | Avg FPS | 1% low FPS | Engine GPU | Engine CPU |
 |---|---:|---:|---:|---:|
@@ -472,32 +486,34 @@ runs at:
 | Previous fork `78d2a69` (r830) | 51.2 | 30.5 | 6.9 ms | 784.6% |
 | **Current `077d011` (r831)** | **164.6** | **114.6** | **4.2 ms** | **21.2%** |
 
-iGPU-only runs with `CUDA_VISIBLE_DEVICES=` so older builds cannot fall back
-to the NVIDIA dGPU. See [benchmarks/README.md](benchmarks/README.md) for the
-wallpaper details, methodology, default (out-of-the-box) results and raw CSVs.
+iGPU-only runs with `CUDA_VISIBLE_DEVICES=` so older builds cannot fall back to the NVIDIA dGPU. See [benchmarks/README.md](benchmarks/README.md) for the wallpaper details, methodology, default (out-of-the-box) results and raw CSVs.
 
-## 🪲 Common issues
+## Common issues
+
 ### Black screen when setting as screen's background
+
 This can be caused by a few different things depending on your environment and setup.
 
 ### X11
-Common symptom of a compositor drawing to the background which prevents Wallpaper Engine from being properly visible.
-The only solution currently is disabling the compositor so Wallpaper Engine can properly draw on the screen
+
+Common symptom of a compositor drawing to the background which prevents Wallpaper Engine from being properly visible. The only solution currently is disabling the compositor so Wallpaper Engine can properly draw on the screen.
 
 ### NVIDIA
-Some users have had issues with GLFW initialization and other OpenGL errors. These are generally something that's
-worth reporting in the issues. Sometimes adding this variable when running Wallpaper Engine helps and/or solves
-the issue:
+
+Some users have had issues with GLFW initialization and other OpenGL errors. These are generally something that's worth reporting in the issues. Sometimes adding this variable when running Wallpaper Engine helps and/or solves the issue:
+
 ```bash
 __GL_THREADED_OPTIMIZATIONS=0 linux-wallpaperengine
 ```
 
 We'll be looking at improving this in the future, but for now it can be a useful workaround.
 
----
-
-## 🙏 Special Thanks
+## Special thanks
 
 - [Almamu](https://github.com/Almamu) and everyone who contributed to [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine), including the authors of the pull requests merged in this fork
 - [RePKG](https://github.com/notscuffed/repkg) – for texture flag insights
 - [RenderDoc](https://github.com/baldurk/renderdoc) – the best OpenGL debugger out there!
+
+## License
+
+[GPL-3.0](LICENSE) — same as upstream `linux-wallpaperengine`.
