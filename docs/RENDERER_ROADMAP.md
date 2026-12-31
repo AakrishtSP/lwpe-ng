@@ -14,6 +14,7 @@ harness, 3 runs per configuration with medians and spreads.
 | Pass GPU timing and pass-log | done | `GL_TIME_ELAPSED` per-pass timings under `--render-debug pass-log`; pass-profile data below. |
 | Shared shaders/programs and on-disk shader cache | done | Implemented with `--no-shader-cache`; startup single-sample cold 2.32 s vs warm 2.22 s (`--no-shader-cache` 2.47 s vs cached 2.42 s); **no clear gain measured**. |
 | Sanitizer option and CI workflow | done | `LWE_SANITIZE` CMake option and `.github/workflows/sanitizers.yml`; ASan/UBSan unit-test build passes. Real-scene sanitizer run remains deferred. |
+| Stock glslang/SPIRV-Cross packages | rejected | Arch `glslang`/`spirv-cross` 1.4.370 fail uncached on all 13 test scenes; keep shader-leniency forks. Details under [Stock compiler test](#stock-compiler-test). |
 | EffectBounds diagnostics | done | `--render-debug pass-log` logs bounded rects and full-fallback reason for every pass. |
 | EffectBounds (`--effect-bounds`) | rejected | Only 1 pass/frame bounded on `3521337568`; 4 tint + 2 waterwaves passes/frame on `3636445841` with the trialed tint rule. Off/on is slower or neutral on `3233738686`, `3521337568` and `3636445841`, and the KDE fork shows no gain either. The KDE fork's "large saving on big layers with small masks" claim was **not reproduced**. Kept opt-in only; removal recommended (awaiting approval). |
 | Tint EffectBounds rule | rejected | Added in `1c59572` (mask slot 1, safe mix-mode guard excluding `BLENDMODE` 0/5/10), visual diff max 0 on `3636445841`, but no end-to-end gain; reverted in `41538a4`. |
@@ -110,6 +111,23 @@ Shader cache: cold vs warm single sample 2.32 s vs 2.22 s; `--no-shader-cache`
 2.47 s vs cached 2.42 s — **no clear gain measured** (Mesa/scene loading
 dominates). Sanitizers: ASan/UBSan unit tests pass; a real-scene sanitizer
 run was not done.
+
+### Stock compiler test
+
+Tested stock Arch `glslang`/`spirv-cross` 1.4.370 against all 13 scene
+corpus with `--no-shader-cache` (the earlier "11/13 pass" result was masked
+by the on-disk shader cache from the fork build). All 13 scenes fail when
+compiled cold; the cached scenes only appeared to pass because the fork
+build had already populated the cache. With `applyLinkedVaryingCompatibility`
+disabled the link-stage `vec4 v_TexCoord` vs `vec2 v_TexCoord` mismatch
+disappears on 9/13 scenes, but 4/13 still fail on loose HLSL-style GLSL:
+scalar `max(vec2, float)`, `vec4` to `vec2` varying assignment, `vec4`
+passed to a `vec2` parameter/assigned to `float`, and the reverse
+`vec2`/`vec4` varying link mismatch. Both Almamu forks remain required;
+stock packages are not a drop-in replacement. The fork patches (varying
+type promotion plus implicit casts) are not upstreamable to Khronos as-is
+because the source shaders are non-standard GLSL, and issue trackers on
+the Almamu forks are disabled.
 
 ### Fusion ceiling on `3636445841` (throwaway skip build)
 
