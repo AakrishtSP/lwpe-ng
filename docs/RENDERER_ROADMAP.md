@@ -22,7 +22,7 @@ harness, 3 runs per configuration with medians and spreads.
 | Idle / lock pause | done | Documented in `README.md` with `hypridle` commands sending `SIGUSR1`/`SIGUSR2`. |
 | Built-in effect pass fusion | done | Implemented (`fd2e3cf`, verified digests incl. scene.pkg variants, `--no-effect-fusion` switch, final screen pass excluded). Fuses 8 internal chains on `3636445841`, removing 14 passes/frame. 3-run medians: GPU **12.72 -> 8.71 ms (-31.5%)**, FPS **68.92 -> 98.64 (+43.1%)**, 1% low **52.48 -> 74.55**; spreads do not overlap. Pixels: time 0 max 0; fixed times 1.7/2.9/4.3/5.6 s max 2/6/3/3 (8-bit intermediate quantization, >2 fraction <=0.0052%). |
 | Pooled layer buffers | deferred | Profile shows fill-rate/effect passes and base-image sampling dominate; no measured FBO-allocation payoff. Revisit as a memory/RSS pass, not the next performance step. |
-| Godray fast path | deferred | Unmeasured; godrays are ~0.31 ms/frame (2.4%) on `3636445841`. Needs its own measurement on `3114170890`/`3659877246` before work. |
+| Godray fast path | done | Measured godrays: `3114170890` 10 passes / 4.17 ms/frame, `3659877246` 5 passes / 1.45 ms/frame; disabling godrays saves 27.7% / 14.2% GPU. `f3fe3e5` skips built-in godray groups with static `rayintensity <= 0.02` (guarded by exact digests, local binds/targets, `BLENDMODE=9`, `COPYBG=0`) behind `--no-godray-fast-path`. On `3114170890`: fixed-time pixels max 0 (5 times), 5 passes/frame removed; 3-run medians GPU **9.73 -> 8.67 ms (-10.9%)**, FPS **87.10 -> 96.58 (+10.9%)**, 1% low **67.09 -> 71.16**. `3659877246`/`3636445841` unchanged (pixels max 0). |
 | Blur/glow/contrast chain collapse | rejected | Cross-resolution collapse of `localcontrast` (1/4-res blur + full-res combine) or `shine` (1/2-res ray/blur + full-res combine) multiplies blur taps at full resolution (13x at 4x or 2x pixels), so it would be slower; KDE has no prior art. |
 | Static `localcontrast` cache | done | `ce8f0cf`: skips the 4-pass built-in localcontrast chain on static cached layers (objects 645/655/662/669); 16 passes/frame removed after frame 0 (28 -> 12 localcontrast passes), pixel diff max 0. 3-run medians: GPU **8.73 -> 8.32 ms (-4.7%)**, FPS **97.75 -> 102.63 (+5.0%)**, 1% low **74.58 -> 77.80**; `--no-static-effect-cache` restores old path. |
 | Video/async I/O and Vulkan | deferred | No new measurement; keep existing zero-copy paths and revisit only if GL CPU overhead remains a proven bottleneck after the above. |
@@ -148,6 +148,22 @@ max diff 0. 3 runs each, medians (spread): `--no-static-effect-cache` GPU
 (74.02..75.30)**; cached GPU **8.32 ms (8.30..8.34)**, FPS **102.63
 (101.97..103.00)**, 1% low **77.80 (75.23..80.22)** — GPU -4.7%, FPS +5.0%.
 
+### Godray cost and fast path (`3114170890`, `3659877246`)
+
+Pass profile: `3114170890` runs two godray groups on object 16 (10
+passes/frame, 4.17 ms/frame: cast 1.79, combine 1.28, gaussian 0.58,
+downsample 0.51); `3659877246` runs one group (5 passes, 1.45 ms: cast 0.66,
+combine 0.42, gaussian 0.20, downsample 0.17). `--disable-godrays` 3-run
+medians: `3114170890` 9.81 -> 7.09 ms GPU (88.22 -> 117.52 FPS), `3659877246`
+5.13 -> 4.40 ms (149.25 -> 168.18 FPS). Cross-resolution pass fusion is not
+viable (cast is 30/50 half-res taps; combine is full-res). `f3fe3e5` skips
+built-in godray groups whose static `rayintensity <= 0.02` after exact shader
+digest/bind/target/combo checks. Fixed-time pixel diffs on `3114170890` at
+0/1.7/2.9/4.3/5.6 s are max 0; 5 passes/frame removed. 3-run medians
+(`--no-godray-fast-path` vs default): GPU **9.73 -> 8.67 ms (-10.9%)**, FPS
+**87.10 -> 96.58 (+10.9%)**, 1% low **67.09 -> 71.16**; spreads do not
+overlap. `3659877246` and `3636445841` remain pixel-identical (max 0).
+
 ## Remaining plan (ordered by measured payoff)
 
 1. **Decide EffectBounds disposition:** recommend removing it (and the opt-in
@@ -155,9 +171,9 @@ max diff 0. 3 runs each, medians (spread): `--no-static-effect-cache` GPU
    future scene shows sparse masks where off/on clears noise. Removal awaits
    user approval.
 2. **Re-measure deferred items before starting them:** pooled layer buffers
-   (memory/RSS pass), godray fast path (measure `3114170890`/`3659877246`
-   first), video/async shader compile work, and optional Vulkan backend only
-   after GL CPU overhead is proven to dominate (current CPU ~14%, GPU-bound).
+   (memory/RSS pass), video/async shader compile work, and optional Vulkan
+   backend only after GL CPU overhead is proven to dominate (current CPU ~14%,
+   GPU-bound).
 
 Cross-cutting risks: custom Workshop shaders can animate constants/order and
 must never be fused or bounded; GL state changes need pixel/golden checks
