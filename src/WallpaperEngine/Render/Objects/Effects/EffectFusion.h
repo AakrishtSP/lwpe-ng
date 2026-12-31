@@ -56,6 +56,16 @@ constexpr uint64_t PULSE_PACKAGED_FRAG_DIGEST = 0x109cae69b9fb6abeULL;
 constexpr uint64_t PULSE_VERT_DIGEST = 0x80e0650cc04cc4d4ULL;
 constexpr uint64_t PULSE_FRAG_DIGEST = 0x711303307fff01f9ULL;
 
+// Built-in godrays chain: downsample2 -> cast -> gaussian x -> gaussian y -> combine.
+constexpr uint64_t GODRAYS_DOWNSAMPLE2_VERT_DIGEST = 0xbc22265db7b5d3b2ULL;
+constexpr uint64_t GODRAYS_DOWNSAMPLE2_FRAG_DIGEST = 0x525f45b088da0f19ULL;
+constexpr uint64_t GODRAYS_CAST_VERT_DIGEST = 0xd79fdf7492be2a0bULL;
+constexpr uint64_t GODRAYS_CAST_FRAG_DIGEST = 0xc2e638733d385523ULL;
+constexpr uint64_t GODRAYS_GAUSSIAN_VERT_DIGEST = 0xf2691bb42ee14182ULL;
+constexpr uint64_t GODRAYS_GAUSSIAN_FRAG_DIGEST = 0x63824c9d2fd7a981ULL;
+constexpr uint64_t GODRAYS_COMBINE_VERT_DIGEST = 0x0476a6e91b2a5837ULL;
+constexpr uint64_t GODRAYS_COMBINE_FRAG_DIGEST = 0x583df2f923506262ULL;
+
 // Built-in localcontrast chain (scene 3636445841): downsample4 -> gaussian -> gaussian (vertical) -> combine.
 constexpr uint64_t LOCALCONTRAST_DOWNSAMPLE4_VERT_DIGEST = 0x3a4c26393e0942b5ULL;
 constexpr uint64_t LOCALCONTRAST_DOWNSAMPLE4_FRAG_DIGEST = 0x90129640d847dc6cULL;
@@ -81,6 +91,17 @@ bool allConstantsStatic (
 bool localContrastPassBindsValid (int passIndex, const WallpaperEngine::Data::Model::TextureMap& binds);
 // True when the four passes' bind maps match the expected localcontrast layout in order.
 bool localContrastBindsValid (const std::vector<WallpaperEngine::Data::Model::TextureMap>& binds);
+
+// True when the five digest pairs are exactly the built-in godrays chain in order.
+bool isGodrayPassSequence (const std::vector<std::pair<uint64_t, uint64_t>>& passDigests);
+// True when binds match the expected effect-local layout for godrays pass `passIndex` (0..4).
+bool godrayPassBindsValid (int passIndex, const WallpaperEngine::Data::Model::TextureMap& binds);
+// Reads a static Float/Int constant from override (highest priority) or material constants.
+bool readStaticFloatConstant (
+    const WallpaperEngine::Data::Model::ShaderConstantMap& materialConstants,
+    const WallpaperEngine::Data::Model::ShaderConstantMap& overrideConstants, const std::string& key,
+    float& value
+);
 
 // Compose a fused shader. Mutates effects to assign final uniform names.
 void compose (std::vector<Effect>& effects, Output& output);

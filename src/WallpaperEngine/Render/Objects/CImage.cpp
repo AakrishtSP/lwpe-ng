@@ -1976,6 +1976,91 @@ void CImage::setup () {
 	this->m_passes.swap (rebuilt);
     }
 
+    // Fast path: drop built-in godray groups whose static ray intensity is negligible.
+    if (!debug.baseOnly && !appSettings.general.noGodrayFastPath && !this->isDependency ()
+	&& !this->m_hasPuppetMesh && this->m_passes.size () >= 5) {
+	std::vector<Effects::CPass*> rebuilt;
+	bool removed = false;
+	for (size_t i = 0; i < this->m_passes.size ();) {
+	    bool skip = false;
+	    if (i + 5 <= this->m_passes.size ()) {
+		std::vector<std::pair<uint64_t, uint64_t>> digests;
+		bool shadersOk = true;
+		for (size_t k = 0; k < 5; ++k) {
+		    const auto* shader = this->m_passes[i + k]->getShader ();
+		    if (shader == nullptr) {
+			shadersOk = false;
+			break;
+		    }
+		    digests.emplace_back (
+			shader->getVertex ().getFileDigest (), shader->getFragment ().getFileDigest ()
+		    );
+		}
+		if (shadersOk && WallpaperEngine::Render::Objects::EffectFusion::isGodrayPassSequence (digests)) {
+		    bool eligible = true;
+		    static const char* expectedTargets[4]
+			= { "_rt_HalfCompoBuffer1", "_rt_HalfCompoBuffer2", "_rt_HalfCompoBuffer1",
+			    "_rt_HalfCompoBuffer2" };
+		    for (size_t k = 0; k < 5 && eligible; ++k) {
+			auto* pass = this->m_passes[i + k];
+			if (pass->getBlendingMode () != BlendingMode_Normal || pass->hasGeometryCallback ()
+			    || !WallpaperEngine::Render::Objects::EffectFusion::godrayPassBindsValid (
+				static_cast<int> (k), pass->getBinds ()
+			    )) {
+			    eligible = false;
+			} else if (k < 4) {
+			    if (!pass->getTarget ().has_value ()
+				|| pass->getTarget ().value ().get () != expectedTargets[k]) {
+				eligible = false;
+			    }
+			} else if (pass->getTarget ().has_value ()) {
+			    eligible = false;
+			}
+		    }
+		    if (eligible) {
+			if (this->m_passes[i + 2]->getComboValue ("VERTICAL") != 0
+			    || this->m_passes[i + 3]->getComboValue ("VERTICAL") != 1) {
+			    eligible = false;
+			}
+		    }
+		    if (eligible) {
+			auto* combine = this->m_passes[i + 4];
+			if (combine->getComboValue ("BLENDMODE") != 9
+			    || combine->getComboValue ("COPYBG") != 0) {
+			    eligible = false;
+			}
+		    }
+		    if (eligible) {
+			auto* cast = this->m_passes[i + 1];
+			float intensity = 0.0f;
+			if (!WallpaperEngine::Render::Objects::EffectFusion::readStaticFloatConstant (
+				cast->getPass ().constants, cast->getOverride ().constants, "rayintensity", intensity
+			    )
+			    || intensity > 0.02f) {
+			    eligible = false;
+			}
+		    }
+		    if (eligible) {
+			skip = true;
+			for (size_t k = 0; k < 5; ++k) {
+			    delete this->m_passes[i + k];
+			}
+		    }
+		}
+	    }
+	    if (skip) {
+		i += 5;
+		removed = true;
+	    } else {
+		rebuilt.push_back (this->m_passes[i]);
+		++i;
+	    }
+	}
+	if (removed) {
+	    this->m_passes.swap (rebuilt);
+	}
+    }
+
     // if there's more than one pass the blendmode has to be moved from the beginning to the end
     if (this->m_passes.size () > 1) {
 	const auto first = this->m_passes.begin ();

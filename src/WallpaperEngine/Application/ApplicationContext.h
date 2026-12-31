@@ -123,6 +123,8 @@ public:
 	    bool noEffectFusion;
 	    /** If cached built-in static effect passes should be rerun every frame */
 	    bool noStaticEffectCache;
+	    /** If the built-in godray fast path should be disabled */
+	    bool noGodrayFastPath;
 	    /** The path to the assets folder */
 	    std::filesystem::path assets;
 	    /** Optional Unix socket path used for runtime control (lwpectl) */
@@ -285,6 +287,7 @@ public:
             .noShaderCache = false,
             .noEffectFusion = false,
             .noStaticEffectCache = false,
+            .noGodrayFastPath = false,
             .assets = "",
             .controlSocket = "",
             .completions = "",

@@ -192,3 +192,65 @@ TEST_CASE ("EffectFusion: localcontrast pass bind layout") {
     bad[3] = { { 0, "_rt_QuarterCompoBuffer1" }, { 2, "_rt_imageLayerComposite_999_a" } };
     CHECK_FALSE (localContrastBindsValid (bad));
 }
+
+TEST_CASE ("EffectFusion: godray digest sequence accepts exact chain") {
+    std::vector<std::pair<uint64_t, uint64_t>> digests = {
+	{ GODRAYS_DOWNSAMPLE2_VERT_DIGEST, GODRAYS_DOWNSAMPLE2_FRAG_DIGEST },
+	{ GODRAYS_CAST_VERT_DIGEST, GODRAYS_CAST_FRAG_DIGEST },
+	{ GODRAYS_GAUSSIAN_VERT_DIGEST, GODRAYS_GAUSSIAN_FRAG_DIGEST },
+	{ GODRAYS_GAUSSIAN_VERT_DIGEST, GODRAYS_GAUSSIAN_FRAG_DIGEST },
+	{ GODRAYS_COMBINE_VERT_DIGEST, GODRAYS_COMBINE_FRAG_DIGEST },
+    };
+    CHECK (isGodrayPassSequence (digests));
+    std::swap (digests[1], digests[2]);
+    CHECK_FALSE (isGodrayPassSequence (digests));
+    digests.pop_back ();
+    CHECK_FALSE (isGodrayPassSequence (digests));
+}
+
+TEST_CASE ("EffectFusion: godray pass binds layout") {
+    using WallpaperEngine::Data::Model::TextureMap;
+    CHECK (godrayPassBindsValid (0, TextureMap { { 0, "previous" } }));
+    CHECK (godrayPassBindsValid (1, TextureMap { { 0, "_rt_HalfCompoBuffer1" } }));
+    CHECK (godrayPassBindsValid (2, TextureMap { { 0, "_rt_HalfCompoBuffer2" } }));
+    CHECK (godrayPassBindsValid (3, TextureMap { { 0, "_rt_HalfCompoBuffer1" } }));
+    CHECK (godrayPassBindsValid (4, TextureMap { { 0, "_rt_HalfCompoBuffer2" }, { 1, "previous" } }));
+    CHECK_FALSE (godrayPassBindsValid (0, TextureMap { { 0, "_rt_HalfCompoBuffer1" } }));
+    CHECK_FALSE (godrayPassBindsValid (4, TextureMap { { 0, "_rt_imageLayerComposite_9_a" } }));
+}
+
+TEST_CASE ("EffectFusion: static float constant extraction") {
+    using WallpaperEngine::Data::Model::DynamicValue;
+    using WallpaperEngine::Data::Model::ShaderConstantMap;
+    using WallpaperEngine::Data::Model::UserSetting;
+
+    ShaderConstantMap empty;
+    ShaderConstantMap material;
+    auto staticF = std::make_unique<UserSetting> ();
+    staticF->value = std::make_unique<DynamicValue> (0.02f);
+    material.emplace ("rayintensity", std::move (staticF));
+    float value = 0.0f;
+    CHECK (readStaticFloatConstant (empty, material, "rayintensity", value));
+    CHECK (value == 0.02f);
+
+    ShaderConstantMap intMap;
+    auto staticI = std::make_unique<UserSetting> ();
+    staticI->value = std::make_unique<DynamicValue> (2);
+    intMap.emplace ("rayintensity", std::move (staticI));
+    CHECK (readStaticFloatConstant (empty, intMap, "rayintensity", value));
+    CHECK (value == 2.0f);
+
+    ShaderConstantMap scriptMap;
+    auto scripted = std::make_unique<UserSetting> ();
+    scripted->value = std::make_unique<DynamicValue> (0.02f);
+    scripted->value->setScriptSource ("return 0.5;");
+    scriptMap.emplace ("rayintensity", std::move (scripted));
+    CHECK_FALSE (readStaticFloatConstant (empty, scriptMap, "rayintensity", value));
+
+    ShaderConstantMap wrongType;
+    auto vec = std::make_unique<UserSetting> ();
+    vec->value = std::make_unique<DynamicValue> (glm::vec2 (0.0f, 1.0f));
+    wrongType.emplace ("rayintensity", std::move (vec));
+    CHECK_FALSE (readStaticFloatConstant (empty, wrongType, "rayintensity", value));
+    CHECK_FALSE (readStaticFloatConstant (empty, empty, "rayintensity", value));
+}

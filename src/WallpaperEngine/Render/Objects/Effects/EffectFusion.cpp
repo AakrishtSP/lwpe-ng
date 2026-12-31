@@ -128,6 +128,56 @@ bool localContrastBindsValid (const std::vector<WallpaperEngine::Data::Model::Te
     return true;
 }
 
+bool isGodrayPassSequence (const std::vector<std::pair<uint64_t, uint64_t>>& passDigests) {
+    if (passDigests.size () != 5) return false;
+    auto match = [&] (size_t index, uint64_t vert, uint64_t frag) {
+	return passDigests[index].first == vert && passDigests[index].second == frag;
+    };
+    return match (0, GODRAYS_DOWNSAMPLE2_VERT_DIGEST, GODRAYS_DOWNSAMPLE2_FRAG_DIGEST)
+	&& match (1, GODRAYS_CAST_VERT_DIGEST, GODRAYS_CAST_FRAG_DIGEST)
+	&& match (2, GODRAYS_GAUSSIAN_VERT_DIGEST, GODRAYS_GAUSSIAN_FRAG_DIGEST)
+	&& match (3, GODRAYS_GAUSSIAN_VERT_DIGEST, GODRAYS_GAUSSIAN_FRAG_DIGEST)
+	&& match (4, GODRAYS_COMBINE_VERT_DIGEST, GODRAYS_COMBINE_FRAG_DIGEST);
+}
+
+bool godrayPassBindsValid (int passIndex, const WallpaperEngine::Data::Model::TextureMap& binds) {
+    using WallpaperEngine::Data::Model::TextureMap;
+    switch (passIndex) {
+	case 0: return binds == TextureMap { { 0, "previous" } };
+	case 1: return binds == TextureMap { { 0, "_rt_HalfCompoBuffer1" } };
+	case 2: return binds == TextureMap { { 0, "_rt_HalfCompoBuffer2" } };
+	case 3: return binds == TextureMap { { 0, "_rt_HalfCompoBuffer1" } };
+	case 4: return binds == TextureMap { { 0, "_rt_HalfCompoBuffer2" }, { 1, "previous" } };
+	default: return false;
+    }
+}
+
+bool readStaticFloatConstant (
+    const WallpaperEngine::Data::Model::ShaderConstantMap& materialConstants,
+    const WallpaperEngine::Data::Model::ShaderConstantMap& overrideConstants, const std::string& key, float& value
+) {
+    const WallpaperEngine::Data::Model::UserSetting* setting = nullptr;
+    if (const auto it = overrideConstants.find (key); it != overrideConstants.end () && it->second != nullptr) {
+	setting = it->second.get ();
+    } else if (const auto it = materialConstants.find (key);
+	       it != materialConstants.end () && it->second != nullptr) {
+	setting = it->second.get ();
+    }
+    if (setting == nullptr || setting->value == nullptr) return false;
+    if (setting->property != nullptr) return false;
+    if (setting->value->getScriptSource ().has_value ()) return false;
+    const auto type = setting->value->getType ();
+    if (type == WallpaperEngine::Data::Model::DynamicValue::Float) {
+	value = setting->value->getFloat ();
+	return true;
+    }
+    if (type == WallpaperEngine::Data::Model::DynamicValue::Int) {
+	value = static_cast<float> (setting->value->getInt ());
+	return true;
+    }
+    return false;
+}
+
 bool validateEffect (const Effect& e) {
     if (e.kind == Kind::Tint) {
 	if (e.blendMode != 30) return false;

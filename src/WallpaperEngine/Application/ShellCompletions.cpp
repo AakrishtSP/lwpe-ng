@@ -143,7 +143,7 @@ std::string WallpaperEngine::Application::ShellCompletions::generateEngine (cons
 	  "--fullscreen-pause-any-window --fullscreen-pause-tiled-only --fullscreen-pause-ignore-appid "
 	  "--volume --silent --noautomute --no-audio-processing --playback-mode --shuffle --loop "
 	  "--screenshot --screenshot-delay --assets-dir --disable-particles --disable-smoke --disable-weather "
-	  "--disable-ambient-particles --disable-godrays --effect-bounds --no-effect-fusion --no-static-effect-cache --no-shader-cache --disable-mouse --disable-parallax "
+	  "--disable-ambient-particles --disable-godrays --effect-bounds --no-effect-fusion --no-static-effect-cache --no-godray-fast-path --no-shader-cache --disable-mouse --disable-parallax "
 	  "--list-properties --set-property --dump-structure --render-debug --config --no-config "
 	  "--control-socket --completions";
     if (shell == "bash") {
