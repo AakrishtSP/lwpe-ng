@@ -690,6 +690,15 @@ void CPass::render (const std::vector<EffectBounds::Rect>* scissors) {
     this->setupRenderUniforms ();
     this->setupRenderReferenceUniforms ();
     this->setupRenderAttributes ();
+
+	const bool timing = debug.passLog;
+	if (timing) {
+	    if (this->m_debugTimer == GL_NONE) {
+		glGenQueries (1, &this->m_debugTimer);
+	    }
+	    glBeginQuery (GL_TIME_ELAPSED, this->m_debugTimer);
+	}
+
     if (scissors != nullptr) {
 	glEnable (GL_SCISSOR_TEST);
 	for (const auto& rect : *scissors) {
@@ -703,6 +712,14 @@ void CPass::render (const std::vector<EffectBounds::Rect>* scissors) {
     } else {
 	this->renderGeometry ();
     }
+
+    if (timing) {
+	glEndQuery (GL_TIME_ELAPSED);
+	GLuint64 elapsed = 0;
+	glGetQueryObjectui64v (this->m_debugTimer, GL_QUERY_RESULT, &elapsed);
+	sLog.out ("  pass gpu time: ", static_cast<double> (elapsed) / 1.0e6, " ms");
+    }
+
     this->cleanupRenderSetup ();
 }
 

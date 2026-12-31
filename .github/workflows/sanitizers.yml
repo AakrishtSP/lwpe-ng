@@ -1,0 +1,49 @@
+name: Sanitizers
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sanitizers.yml'
+      - 'src/**'
+      - 'CMakeModules/**'
+      - CMakeLists.txt
+      - 'protocols/**'
+    branches: [ main ]
+  pull_request:
+    paths:
+      - '.github/workflows/sanitizers.yml'
+      - 'src/**'
+      - 'CMakeModules/**'
+      - CMakeLists.txt
+      - 'protocols/**'
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  asan-ubsan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libgl-dev libglew-dev freeglut3-dev libsdl2-dev liblz4-dev libavcodec-dev libavformat-dev \
+            libavutil-dev libswscale-dev libxxf86vm-dev libglm-dev libglfw3-dev libmpv-dev mpv \
+            libpulse-dev libfftw3-dev libfreetype-dev libharfbuzz-dev libdbus-1-dev \
+            wayland-protocols libwayland-dev libegl1-mesa-dev
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DLWE_SANITIZE=address,undefined -DLWE_DISABLE_EDITOR=ON
+
+      - name: Build
+        run: cmake --build build --target tests linux-wallpaperengine -j"$(nproc)"
+
+      - name: Test
+        run: ./build/output/tests
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1

@@ -254,6 +254,31 @@ existing SPIR-V output skips SPIRV-Cross; add descriptor/push-constant layouts,
 pipeline cache, explicit barriers/aliasing, Wayland swapchain with explicit sync,
 fallbacks for X11/GL. Keep GL backend as default until parity/perf is proven.
 
+## Profile result (2026-12-31)
+
+Task 6 was run on the heaviest scene, `3636445841` (67.6 fps iGPU, 12.9 ms engine GPU/frame), using
+`--render-debug pass-log` with per-pass `GL_TIME_ELAPSED` queries. Over the sampled frames:
+
+- `effects/tint`: 4.38 ms/frame (34%)
+- `genericimage4`: 3.45 ms/frame (27%)
+- `effects/scroll`: 1.40 ms/frame (11%)
+- `effects/pulse`: 1.22 ms/frame (9.5%)
+- `effects/localcontrast` (combine + gaussian): 1.06 ms/frame (8.3%)
+- `effects/waterwaves`: 0.57 ms/frame (4.4%)
+- `effects/godrays_*`: 0.31 ms/frame (2.4%)
+
+Conclusion: the next optimization target is **phase 2 pass fusion** (`tint`, `scroll`,
+`pulse`, then `genericimage4` sampling) rather than pooled layer buffers. Phase 3
+chain collapse still matters, but godrays are not the 363 bottleneck despite their
+earlier benchmark impact on 311/365. Pooled layer buffers are therefore deferred to
+a memory-focused pass, not the performance-critical path.
+
+## Idle / lock pause
+
+Task 7 is documented in `README.md` under "Pausing from other programs" using
+`hypridle` `lock_cmd`/`unlock_cmd`/`before_sleep_cmd`/`after_sleep_cmd` and a
+300-second idle listener that send `SIGUSR1`/`SIGUSR2`.
+
 ## Cross-cutting risks
 
 - **Workshop shader compatibility:** custom shaders/properties animate constants

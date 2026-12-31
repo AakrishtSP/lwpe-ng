@@ -274,6 +274,8 @@ private:
     GLuint a_Position;
     GLuint m_vao;
 
+    GLuint m_debugTimer = GL_NONE;
+
     const EffectBounds::Rule* m_boundsRule = nullptr;
 
     struct MaskScan {

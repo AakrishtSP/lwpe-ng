@@ -351,6 +351,28 @@ Signal the process you started rather than using `pkill`: web wallpapers start C
 
 Prefer this to `SIGSTOP`/`SIGCONT`. A stopped process can't service its audio streams, which can leave PipeWire waiting on it, and a video's audio clock keeps running on the sound server, so the video fast-forwards to catch up once it's continued.
 
+### Idle / lock pause with hypridle
+
+`hypridle` can send those signals when the session idles or locks, without any engine code:
+
+```ini
+# ~/.config/hypr/hypridle.conf
+general {
+    lock_cmd = kill -USR1 $(pidof linux-wallpaperengine)
+    unlock_cmd = kill -USR2 $(pidof linux-wallpaperengine)
+    before_sleep_cmd = kill -USR1 $(pidof linux-wallpaperengine)
+    after_sleep_cmd = kill -USR2 $(pidof linux-wallpaperengine)
+}
+
+listener {
+    timeout = 300
+    on-timeout = kill -USR1 $(pidof linux-wallpaperengine)
+    on-resume = kill -USR2 $(pidof linux-wallpaperengine)
+}
+```
+
+`pidof` signals every engine instance; if you run several, start each with a distinct `--control-file` and script the signal to the pid you started. `kill -USR1` only pauses, it does not stop the process.
+
 ## Examples
 
 ### Run a background by ID
