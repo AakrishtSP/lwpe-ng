@@ -20,10 +20,10 @@ harness, 3 runs per configuration with medians and spreads.
 | Bounded-pass copy-sync fix | done | Restored KDE parity in `b9bfeef`: skip the full `input -> written` copy when both FBOs already hold the same picture and copy drawn regions back `written -> input`; unit tested. Re-measured: still slightly slower with `--effect-bounds`. |
 | Golden pixel bound check | done | `tools/check_effect_bounds.py` renders off/on at `--playback-rate 0`, compares pixels with tolerance, and now fails if zero passes were bounded. |
 | Idle / lock pause | done | Documented in `README.md` with `hypridle` commands sending `SIGUSR1`/`SIGUSR2`. |
-| Built-in effect pass fusion | next | Ceiling gate passed: skip build on `3636445841` dropped median GPU 12.70 -> 5.36 ms (-57.8%) and raised median FPS 69.62 -> 158.96 (3 runs each, non-overlapping spreads). Fusion not started; helps `3636445841`-style built-in chains, not Workshop chains (`3521337568` is led by base image passes and custom `blend`/`scroll`/`spin`/`transform`). |
+| Built-in effect pass fusion | done | Implemented (`fd2e3cf`, verified digests incl. scene.pkg variants, `--no-effect-fusion` switch, final screen pass excluded). Fuses 8 internal chains on `3636445841`, removing 14 passes/frame. 3-run medians: GPU **12.72 -> 8.71 ms (-31.5%)**, FPS **68.92 -> 98.64 (+43.1%)**, 1% low **52.48 -> 74.55**; spreads do not overlap. Pixels: time 0 max 0; fixed times 1.7/2.9/4.3/5.6 s max 2/6/3/3 (8-bit intermediate quantization, >2 fraction <=0.0052%). |
 | Pooled layer buffers | deferred | Profile shows fill-rate/effect passes and base-image sampling dominate; no measured FBO-allocation payoff. Revisit as a memory/RSS pass, not the next performance step. |
 | Godray fast path | deferred | Unmeasured; godrays are ~0.31 ms/frame (2.4%) on `3636445841`. Needs its own measurement on `3114170890`/`3659877246` before work. |
-| Blur/glow/contrast chain collapse | deferred | `localcontrast` ~1.32 ms/frame on `3636445841`; `shine` ~2.1 ms/frame on `3521337568`. Consider after the fusion-ceiling result; no target promised. |
+| Blur/glow/contrast chain collapse | next | `localcontrast` ~1.32 ms/frame on `3636445841`; `shine` ~2.1 ms/frame on `3521337568`. Next measured target after fusion; no target promised. |
 | Video/async I/O and Vulkan | deferred | No new measurement; keep existing zero-copy paths and revisit only if GL CPU overhead remains a proven bottleneck after the above. |
 
 ## Measured results
@@ -120,24 +120,32 @@ Spreads do not overlap. The >=15% gate passed -> **GO for fusion**, but this is
 an upper-bound ceiling (skipping removes the passes' visual contribution); the
 throwaway build was reverted and not committed.
 
+### Built-in pass fusion (`3636445841`)
+
+Implemented fusion of internal consecutive built-in `tint`/`scroll`/`pulse`
+passes into one virtual pass (`--no-effect-fusion` restores the old path;
+custom Workshop shaders, dependencies, puppet meshes and final screen passes
+stay separate). 8 chains fused per frame (objects 25, 29, 33, 51, 85, 116, 215,
+225), removing 14 passes/frame. 3 runs each, medians (spread):
+`--no-effect-fusion` GPU **12.72 ms (12.72..12.75)**, FPS **68.92
+(68.62..69.07)**, 1% low **52.48 (51.14..58.81)**; fused GPU **8.71 ms
+(8.67..8.76)**, FPS **98.64 (97.52..99.10)**, 1% low **74.55 (74.08..75.35)**
+— GPU -31.5%, FPS +43.1%. Fixed-time screenshots: time 0 max diff 0; fixed
+1.7/2.9/4.3/5.6 s max 2/6/3/3 levels (intermediate 8-bit quantization, >2
+pixels <=0.0052%), within tolerance. The fused shader clamps after each stage
+to match intermediate RGBA8 FBOs.
+
 ## Remaining plan (ordered by measured payoff)
 
-1. **Implement built-in effect pass fusion on `3636445841`** (next; GO gate
-   passed): fuse exact built-in `tint`, `scroll`, `pulse` and similar
-   constant/UV effects into the sampling shader for `3636445841`-style chains.
-   Preserve masks/constants, validate with golden images, keep a debug switch,
-   and re-measure; the 57.8% skip ceiling is an upper bound. Do not fuse custom
-   Workshop shader chains or `3521337568`'s dominant `blend`/`scroll`/`spin`/
-   `transform` chain.
-2. **Collapse measured hot built-in chains** after fusion: `localcontrast`
+1. **Collapse measured hot built-in chains** (next): `localcontrast`
    (~1.32 ms/frame on `3636445841`) and `shine` blur/combine groups
-   (~2.1 ms/frame on `3521337568`), reusing / shrinking intermediate targets; measure
-   before/after.
-3. **Decide EffectBounds disposition:** recommend removing it (and the opt-in
+   (~2.1 ms/frame on `3521337568`), reusing / shrinking intermediate targets and
+   reducing pass count; measure before/after with the same 3-run harness.
+2. **Decide EffectBounds disposition:** recommend removing it (and the opt-in
    flag) because no measured scene or KDE baseline benefits; keep only if a
    future scene shows sparse masks where off/on clears noise. Removal awaits
    user approval.
-4. **Deferred, only with new measurements:** pooled layer buffers (memory/RSS
+3. **Deferred, only with new measurements:** pooled layer buffers (memory/RSS
    pass), godray fast path (first measure `3114170890`/`3659877246`), video /
    async shader compile work, and optional Vulkan backend after GL CPU overhead
    is proven to dominate.
