@@ -229,10 +229,23 @@ void AudioStream::initialize () {
     }
 
 #if FF_API_OLD_CHANNEL_LAYOUT
+    int64_t input_layout = this->m_context->channel_layout;
+#if LIBAVUTIL_VERSION_MAJOR >= 57
+    if (input_layout == 0) {
+	if (this->m_context->ch_layout.order == AV_CHANNEL_ORDER_NATIVE) {
+	    input_layout = static_cast<int64_t> (this->m_context->ch_layout.u.mask);
+	} else if (this->m_context->ch_layout.nb_channels > 0) {
+	    input_layout = av_get_default_channel_layout (this->m_context->ch_layout.nb_channels);
+	}
+    }
+#endif
+    if (input_layout == 0) {
+	input_layout = av_get_default_channel_layout (this->m_audioContext.getChannels ());
+    }
     this->m_swrctx = swr_alloc_set_opts (
 	nullptr, av_get_default_channel_layout (this->m_audioContext.getChannels ()), this->m_audioContext.getFormat (),
-	this->m_audioContext.getSampleRate (), this->m_context->channel_layout, this->m_context->sample_fmt,
-	this->m_context->sample_rate, 0, nullptr
+	this->m_audioContext.getSampleRate (), input_layout, this->m_context->sample_fmt, this->m_context->sample_rate, 0,
+	nullptr
     );
 #else
     AVChannelLayout output;
