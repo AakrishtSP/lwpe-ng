@@ -13,6 +13,7 @@
 #include "OutputViewport.h"
 #include <WallpaperEngine/Input/MouseInput.h>
 #include <glm/vec2.hpp>
+#include <optional>
 
 struct zwlr_layer_shell_v1;
 struct zwlr_layer_surface_v1;
@@ -57,7 +58,7 @@ namespace Output {
 	uint32_t preferredScale = 0;
 	/** Output refresh rate in millihertz from the last wl_output.mode event */
 	int refreshMilliHz = 0;
-	glm::dvec2 mousePos = { 0, 0 };
+	std::optional<glm::dvec2> mousePos;
 	WallpaperEngine::Input::MouseClickStatus leftClick = WallpaperEngine::Input::MouseClickStatus::Released;
 	WallpaperEngine::Input::MouseClickStatus rightClick = WallpaperEngine::Input::MouseClickStatus::Released;
 	wl_cursor* pointer = nullptr;

@@ -122,11 +122,11 @@ int64_t audio_seek_data_callback (void* streamarg, int64_t offset, int whence) {
     return 0;
 }
 
-AudioStream::AudioStream (AudioContext& context, const std::string& filename) : m_audioContext (context), m_audioPktSize (0) {
+AudioStream::AudioStream (AudioContext& context, const std::string& filename) : AudioStream (context) {
     this->loadCustomContent (filename.c_str ());
 }
 
-AudioStream::AudioStream (AudioContext& context, const ReadStreamSharedPtr& buffer) : m_audioContext (context), m_audioPktSize (0) {
+AudioStream::AudioStream (AudioContext& context, const ReadStreamSharedPtr& buffer) : AudioStream (context) {
     // setup a custom context first
     this->m_formatContext = avformat_alloc_context ();
 
@@ -137,21 +137,25 @@ AudioStream::AudioStream (AudioContext& context, const ReadStreamSharedPtr& buff
     this->m_buffer = buffer;
 
     // setup custom io for it
-    this->m_formatContext->pb = avio_alloc_context (
-	static_cast<uint8_t*> (av_malloc (4096)), 4096, 0, this, &audio_read_data_callback, nullptr,
-	&audio_seek_data_callback
+    auto* data = static_cast<uint8_t*> (av_malloc (4096));
+    if (!data) {
+	sLog.exception ("Cannot allocate audio input buffer");
+    }
+    this->m_customIO = avio_alloc_context (
+	data, 4096, 0, this, &audio_read_data_callback, nullptr, &audio_seek_data_callback
     );
-
-    if (this->m_formatContext->pb == nullptr) {
+    if (!this->m_customIO) {
+	av_free (data);
 	sLog.exception ("Cannot create avio context");
     }
 
-    // continue the normal load procedure
+    this->m_formatContext->pb = this->m_customIO;
     this->loadCustomContent ();
 }
 
 AudioStream::AudioStream (AudioContext& audioContext, AVCodecContext* context) :
-    m_audioContext (audioContext), m_context (context), m_queue (new PacketQueue), m_audioPktSize (0) {
+    AudioStream (audioContext) {
+    this->m_context = context;
     this->initialize ();
 }
 
@@ -177,7 +181,13 @@ AudioStream::~AudioStream () {
     if (this->m_decodeFrame != nullptr) {
 	av_frame_free (&this->m_decodeFrame);
     }
-    if (this->m_queue != nullptr && this->m_queue->packetList != nullptr) {
+    if (this->m_queue) {
+	while (auto* packet = this->popPacket ()) {
+	    av_packet_free (&packet);
+	}
+	SDL_DestroyCond (this->m_queue->cond);
+	SDL_DestroyCond (this->m_queue->wait);
+	SDL_DestroyMutex (this->m_queue->mutex);
 #if FF_API_FIFO_OLD_API
 	av_fifo_free (this->m_queue->packetList);
 	this->m_queue->packetList = nullptr;
@@ -188,8 +198,10 @@ AudioStream::~AudioStream () {
 
     delete this->m_queue;
 
-    if (this->m_formatContext != nullptr) {
-	avformat_free_context (this->m_formatContext);
+    avformat_close_input (&this->m_formatContext);
+    if (this->m_customIO) {
+	av_freep (&this->m_customIO->buffer);
+	avio_context_free (&this->m_customIO);
     }
 
     if (this->m_context != nullptr) {
@@ -198,11 +210,12 @@ AudioStream::~AudioStream () {
 }
 
 void AudioStream::loadCustomContent (const char* filename) {
+    const char* source = filename ? filename : "memory stream";
     if (avformat_open_input (&this->m_formatContext, filename, nullptr, nullptr) != 0) {
-	sLog.exception ("Cannot open audio file: ", filename);
+	sLog.exception ("Cannot open audio file: ", source);
     }
     if (avformat_find_stream_info (this->m_formatContext, nullptr) < 0) {
-	sLog.exception ("Cannot determine file format: ", filename);
+	sLog.exception ("Cannot determine file format: ", source);
     }
 
     // find the audio stream
@@ -214,7 +227,7 @@ void AudioStream::loadCustomContent (const char* filename) {
     }
 
     if (this->m_audioStream == NO_AUDIO_STREAM) {
-	sLog.exception ("Cannot find an audio stream in file ", filename);
+	sLog.exception ("Cannot find an audio stream in file ", source);
     }
 
     // get the decoder for it and alloc the required context
@@ -222,85 +235,56 @@ void AudioStream::loadCustomContent (const char* filename) {
 	= avcodec_find_decoder (this->m_formatContext->streams[this->m_audioStream]->codecpar->codec_id);
 
     if (aCodec == nullptr) {
-	sLog.exception ("Cannot initialize audio decoder for file: ", filename);
+	sLog.exception ("Cannot initialize audio decoder for file: ", source);
     }
 
-    // alocate context
-    AVCodecContext* avCodecContext = avcodec_alloc_context3 (aCodec);
+    this->m_context = avcodec_alloc_context3 (aCodec);
 
-    if (avcodec_parameters_to_context (avCodecContext, this->m_formatContext->streams[this->m_audioStream]->codecpar)
-	!= 0) {
+    const auto* parameters = this->m_formatContext->streams[this->m_audioStream]->codecpar;
+    if (!this->m_context || avcodec_parameters_to_context (this->m_context, parameters) != 0) {
 	sLog.exception ("Cannot initialize audio decoder parameters");
     }
 
     // finally open
-    avcodec_open2 (avCodecContext, aCodec, nullptr);
-
-    // initialize default data
-    this->m_context = avCodecContext;
-    this->m_queue = new PacketQueue;
+    if (avcodec_open2 (this->m_context, aCodec, nullptr) < 0) {
+	sLog.exception ("Cannot open audio decoder");
+    }
 
     this->initialize ();
 
     // initialize an SDL thread to read the file
     this->m_audioThread = SDL_CreateThread (audio_read_thread, filename, this);
+    if (!this->m_audioThread) {
+	sLog.exception ("Cannot start audio reader");
+    }
 }
 
 void AudioStream::initialize () {
-// allocate the FIFO buffer
+    this->m_queue = new PacketQueue;
 #if FF_API_FIFO_OLD_API
     this->m_queue->packetList = av_fifo_alloc (sizeof (MyAVPacketList));
 #else
     this->m_queue->packetList = av_fifo_alloc2 (1, sizeof (MyAVPacketList), AV_FIFO_FLAG_AUTO_GROW);
 #endif
 
-#if FF_API_OLD_CHANNEL_LAYOUT
-    int64_t out_channel_layout;
-
-    // set output audio channels based on the input audio channels
-    switch (this->m_audioContext.getChannels ()) {
-	case 1:
-	    out_channel_layout = AV_CH_LAYOUT_MONO;
-	    break;
-	case 2:
-	    out_channel_layout = AV_CH_LAYOUT_STEREO;
-	    break;
-	default:
-	    out_channel_layout = AV_CH_LAYOUT_SURROUND;
-	    break;
+    if (!this->m_queue->packetList) {
+	sLog.exception ("Cannot allocate audio packet queue");
     }
 
-    // initialize swrctx
+#if FF_API_OLD_CHANNEL_LAYOUT
     this->m_swrctx = swr_alloc_set_opts (
-	nullptr, out_channel_layout, this->m_audioContext.getFormat (), this->m_audioContext.getSampleRate (),
-	this->getContext ()->channel_layout, this->getContext ()->sample_fmt, this->getContext ()->sample_rate, 0,
-	nullptr
+	nullptr, av_get_default_channel_layout (this->m_audioContext.getChannels ()), this->m_audioContext.getFormat (),
+	this->m_audioContext.getSampleRate (), this->m_context->channel_layout, this->m_context->sample_fmt,
+	this->m_context->sample_rate, 0, nullptr
     );
 #else
-    AVChannelLayout out_channel_layout;
-    int64_t out_channel_mask;
-
-    // set output audio channels based on the input audio channels
-    switch (this->m_audioContext.getChannels ()) {
-	case 1:
-	    out_channel_mask = AV_CH_LAYOUT_MONO;
-	    break;
-	case 2:
-	    out_channel_mask = AV_CH_LAYOUT_STEREO;
-	    break;
-	default:
-	    out_channel_mask = AV_CH_LAYOUT_SURROUND;
-	    break;
-    }
-
-    if (av_channel_layout_from_mask (&out_channel_layout, out_channel_mask) != 0) {
-	sLog.exception ("Cannot get channel layout from mask");
-    }
-
+    AVChannelLayout output;
+    av_channel_layout_default (&output, this->m_audioContext.getChannels ());
     swr_alloc_set_opts2 (
-	&this->m_swrctx, &out_channel_layout, this->m_audioContext.getFormat (), this->m_audioContext.getSampleRate (),
+	&this->m_swrctx, &output, this->m_audioContext.getFormat (), this->m_audioContext.getSampleRate (),
 	&this->m_context->ch_layout, this->m_context->sample_fmt, this->m_context->sample_rate, 0, nullptr
     );
+    av_channel_layout_uninit (&output);
 #endif
 
     if (this->m_swrctx == nullptr) {
@@ -316,6 +300,10 @@ void AudioStream::initialize () {
     this->m_queue->mutex = SDL_CreateMutex ();
     this->m_queue->cond = SDL_CreateCond ();
     this->m_queue->wait = SDL_CreateCond ();
+
+    if (!this->m_queue->mutex || !this->m_queue->cond || !this->m_queue->wait) {
+	sLog.exception ("Cannot create audio queue synchronization objects");
+    }
 
     this->m_decodeFrame = av_frame_alloc ();
     this->m_decodePacket = av_packet_alloc ();
@@ -380,33 +368,33 @@ bool AudioStream::doQueue (AVPacket* pkt) {
     return true;
 }
 
-bool AudioStream::dequeuePacket () {
+AVPacket* AudioStream::popPacket () {
+    if (this->m_queue->nb_packets == 0) {
+	return nullptr;
+    }
     MyAVPacketList entry {};
+#if FF_API_FIFO_OLD_API
+    const int result = av_fifo_generic_read (this->m_queue->packetList, &entry, sizeof (entry), nullptr);
+#else
+    const int result = av_fifo_read (this->m_queue->packetList, &entry, 1);
+#endif
+    if (result < 0) {
+	return nullptr;
+    }
+    this->m_queue->nb_packets--;
+    this->m_queue->size -= entry.packet->size + sizeof (entry);
+    this->m_queue->duration -= entry.packet->duration;
+    return entry.packet;
+}
 
+bool AudioStream::dequeuePacket () {
     SDL_LockMutex (this->m_queue->mutex);
-
     bool packetTransferred = false;
 
     while (this->m_audioContext.getApplicationContext ().state.general.keepRunning && this->m_initialized.load ()) {
-#if FF_API_FIFO_OLD_API
-	int ret = -1;
-
-	if (av_fifo_size (this->m_queue->packetList) >= static_cast<int> (sizeof (entry))) {
-	    ret = av_fifo_generic_read (this->m_queue->packetList, &entry, sizeof (entry), nullptr);
-	}
-#else
-	const int ret = av_fifo_read (this->m_queue->packetList, &entry, 1);
-#endif
-
-	// enough data available, read it
-	if (ret >= 0) {
-	    this->m_queue->nb_packets--;
-	    this->m_queue->size -= entry.packet->size + sizeof (entry);
-	    this->m_queue->duration -= entry.packet->duration;
-
-	    // move the reference and free the old one
-	    av_packet_move_ref (this->m_decodePacket, entry.packet);
-	    av_packet_free (&entry.packet);
+	if (auto* packet = this->popPacket ()) {
+	    av_packet_move_ref (this->m_decodePacket, packet);
+	    av_packet_free (&packet);
 	    packetTransferred = true;
 	    break;
 	}
@@ -495,124 +483,22 @@ void AudioStream::stop () {
 }
 
 int AudioStream::resampleAudio (uint8_t* out_buf, const int out_size) {
-    int out_linesize = 0;
-    int ret;
-    int out_nb_channels;
-    int out_nb_samples;
-    uint8_t** resampled_data = nullptr;
-    int resampled_data_size;
-
-    // retrieve number of audio samples (per channel)
-    const int in_nb_samples = this->m_decodeFrame->nb_samples;
-    if (in_nb_samples <= 0) {
-	sLog.error ("in_nb_samples error.");
+    // SDL consumes packed samples. Let swresample buffer any excess instead of copying past the mixer buffer.
+    const auto format = this->m_audioContext.getFormat ();
+    const int stride = this->m_audioContext.getChannels () * av_get_bytes_per_sample (format);
+    if (av_sample_fmt_is_planar (format) || stride <= 0 || out_size < stride) {
 	return -1;
     }
 
-    int max_out_nb_samples = out_nb_samples = av_rescale_rnd (
-	in_nb_samples, this->m_audioContext.getSampleRate (), this->getContext ()->sample_rate, AV_ROUND_UP
-    );
-
-    // check rescaling was successful
-    if (max_out_nb_samples <= 0) {
-	sLog.error ("av_rescale_rnd error.");
-	return -1;
-    }
-
-    // get number of output audio channels
-#if FF_API_OLD_CHANNEL_LAYOUT
-    int64_t out_channel_layout;
-
-    // set output audio channels based on the input audio channels
-    switch (this->m_audioContext.getChannels ()) {
-	case 1:
-	    out_channel_layout = AV_CH_LAYOUT_MONO;
-	    break;
-	case 2:
-	    out_channel_layout = AV_CH_LAYOUT_STEREO;
-	    break;
-	default:
-	    out_channel_layout = AV_CH_LAYOUT_SURROUND;
-	    break;
-    }
-
-    out_nb_channels = av_get_channel_layout_nb_channels (out_channel_layout);
-#else
-    out_nb_channels = this->getContext ()->ch_layout.nb_channels;
-#endif
-    ret = av_samples_alloc_array_and_samples (
-	&resampled_data, &out_linesize, out_nb_channels, out_nb_samples, this->m_audioContext.getFormat (), 0
-    );
-
-    if (ret < 0) {
-	sLog.error ("av_samples_alloc_array_and_samples() error: Could not allocate destination samples.");
-	return -1;
-    }
-
-    // retrieve output samples number taking into account the progressive delay
-    out_nb_samples = av_rescale_rnd (
-	swr_get_delay (this->m_swrctx, this->getContext ()->sample_rate) + in_nb_samples,
-	this->m_audioContext.getSampleRate (), this->getContext ()->sample_rate, AV_ROUND_UP
-    );
-
-    // check output samples number was correctly retrieved
-    if (out_nb_samples <= 0) {
-	sLog.error ("av_rescale_rnd error");
-	return -1;
-    }
-
-    if (out_nb_samples > max_out_nb_samples) {
-	// free memory block and set pointer to NULL
-	av_freep (&resampled_data[0]);
-
-	// Allocate a samples buffer for out_nb_samples samples
-	ret = av_samples_alloc (
-	    resampled_data, &out_linesize, out_nb_channels, out_nb_samples, this->m_audioContext.getFormat (), 1
-	);
-
-	// check samples buffer correctly allocated
-	if (ret < 0) {
-	    sLog.error ("av_samples_alloc failed.");
-	    return -1;
-	}
-
-	max_out_nb_samples = out_nb_samples;
-    }
-
-    // do the actual audio data resampling
-    ret = swr_convert (
-	this->m_swrctx, resampled_data, max_out_nb_samples, const_cast<const uint8_t**> (this->m_decodeFrame->data),
+    const int samples = swr_convert (
+	this->m_swrctx, &out_buf, out_size / stride, const_cast<const uint8_t**> (this->m_decodeFrame->extended_data),
 	this->m_decodeFrame->nb_samples
     );
-
-    // check audio conversion was successful
-    if (ret < 0) {
-	sLog.error ("swr_convert_error.");
+    if (samples < 0) {
+	sLog.error ("swr_convert error");
 	return -1;
     }
-
-    // Get the required buffer size for the given audio parameters
-    resampled_data_size
-	= av_samples_get_buffer_size (&out_linesize, out_nb_channels, ret, this->m_audioContext.getFormat (), 1);
-
-    // check audio buffer size
-    if (resampled_data_size < 0) {
-	sLog.error ("av_samples_get_buffer_size error.");
-	return -1;
-    }
-
-    // copy the resampled data to the output buffer up to out_size bytes
-    memcpy (out_buf, resampled_data[0], std::min (resampled_data_size, out_size));
-
-    // memory cleanup
-    if (resampled_data) {
-	// free memory block and set pointer to NULL
-	av_freep (&resampled_data[0]);
-    }
-
-    av_freep (&resampled_data);
-
-    return resampled_data_size;
+    return samples * stride;
 }
 
 int AudioStream::decodeFrame (uint8_t* audioBuffer, const int bufferSize) {

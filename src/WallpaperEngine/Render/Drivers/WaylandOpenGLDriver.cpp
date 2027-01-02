@@ -40,7 +40,11 @@ static void handlePointerEnter (
     const auto viewport = driver->surfaceToViewport (surface);
     driver->viewportInFocus = viewport;
 
-    if (!viewport || !viewport->cursorSurface || !viewport->pointer) {
+    if (!viewport) {
+	return;
+    }
+    viewport->mousePos = glm::dvec2 (wl_fixed_to_double (surface_x), wl_fixed_to_double (surface_y));
+    if (!viewport->cursorSurface || !viewport->pointer) {
 	return;
     }
 
@@ -63,20 +67,9 @@ static void handlePointerMotion (
 ) {
     const auto driver = static_cast<WaylandOpenGLDriver*> (data);
 
-    const auto x = wl_fixed_to_double (surface_x);
-    auto y = wl_fixed_to_double (surface_y);
-
-    if (!driver->viewportInFocus) {
-	return;
+    if (driver->viewportInFocus) {
+	driver->viewportInFocus->mousePos = glm::dvec2 (wl_fixed_to_double (surface_x), wl_fixed_to_double (surface_y));
     }
-
-    // Convert from Wayland coordinate system (Y=0 at top) to OpenGL coordinate system (Y=0 at bottom)
-    const double viewportHeight = static_cast<double> (driver->viewportInFocus->size.y);
-    y = viewportHeight - y;
-
-    driver->viewportInFocus->mousePos = {
-	x * driver->viewportInFocus->bufferScaleFactor (), y * driver->viewportInFocus->bufferScaleFactor ()
-    };
 }
 
 static void handlePointerButton (
@@ -109,13 +102,12 @@ constexpr struct wl_pointer_listener pointerListener = { .enter = handlePointerE
 							 .button = handlePointerButton,
 							 .axis = handlePointerAxis };
 
-static void handleCapabilities (void* data, wl_seat* wl_seat, uint32_t capabilities) {
-    if (capabilities & WL_SEAT_CAPABILITY_POINTER) {
-	wl_pointer_add_listener (wl_seat_get_pointer (wl_seat), &pointerListener, data);
-    }
-}
-
-constexpr struct wl_seat_listener seatListener = { .capabilities = handleCapabilities };
+constexpr struct wl_seat_listener seatListener = {
+    .capabilities = [] (void* data, wl_seat*, uint32_t capabilities) {
+	static_cast<WaylandSeat*> (data)->updatePointer (capabilities, pointerListener);
+    },
+    .name = [] (void*, wl_seat*, const char*) { },
+};
 
 static void
 handleGlobal (void* data, struct wl_registry* registry, uint32_t name, const char* interface, uint32_t version) {
@@ -133,9 +125,10 @@ handleGlobal (void* data, struct wl_registry* registry, uint32_t name, const cha
 	driver->getWaylandContext ()->layerShell
 	    = static_cast<zwlr_layer_shell_v1*> (wl_registry_bind (registry, name, &zwlr_layer_shell_v1_interface, 1));
     } else if (strcmp (interface, wl_seat_interface.name) == 0) {
-	driver->getWaylandContext ()->seat
-	    = static_cast<wl_seat*> (wl_registry_bind (registry, name, &wl_seat_interface, 1));
-	wl_seat_add_listener (driver->getWaylandContext ()->seat, &seatListener, driver);
+	auto& input = driver->getWaylandContext ()->seats[name];
+	input.driver = driver;
+	input.seat = static_cast<wl_seat*> (wl_registry_bind (registry, name, &wl_seat_interface, std::min (version, 3u)));
+	wl_seat_add_listener (input.seat, &seatListener, &input);
     } else if (strcmp (interface, zxdg_output_manager_v1_interface.name) == 0) {
 	driver->getWaylandContext ()->xdgOutputManager = static_cast<zxdg_output_manager_v1*> (
 	    wl_registry_bind (registry, name, &zxdg_output_manager_v1_interface, std::min (version, 3u))
@@ -152,8 +145,10 @@ handleGlobal (void* data, struct wl_registry* registry, uint32_t name, const cha
 }
 
 static void handleGlobalRemoved (void* data, struct wl_registry* registry, uint32_t id) {
-    // only outputs come and go at runtime; onOutputRemoved ignores every other global
-    static_cast<WaylandOpenGLDriver*> (data)->onOutputRemoved (id);
+    auto* driver = static_cast<WaylandOpenGLDriver*> (data);
+    if (!driver->getWaylandContext ()->seats.erase (id)) {
+	driver->onOutputRemoved (id);
+    }
 }
 
 constexpr struct wl_registry_listener registryListener = {
@@ -579,6 +574,7 @@ WaylandOpenGLDriver::~WaylandOpenGLDriver () {
     eglTerminate (m_eglContext.display);
     eglReleaseThread ();
 
+    this->m_waylandContext.seats.clear ();
     // disconnect from wayland display
     if (this->m_waylandContext.display) {
 	wl_display_disconnect (this->m_waylandContext.display);

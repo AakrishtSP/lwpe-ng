@@ -26,6 +26,13 @@ PackageUniquePtr PackageParser::parse (ReadStreamSharedPtr stream) {
     result->files = parseFileList (*result->file);
     result->baseOffset = result->file->base ().tellg ();
 
+    const auto available = result->file->remaining ();
+    for (const auto& entry : result->files) {
+	if (entry->offset > available || entry->length > available - entry->offset) {
+	    sLog.exception ("Package entry exceeds file bounds: ", entry->filename);
+	}
+    }
+
     return result;
 }
 

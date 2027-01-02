@@ -169,3 +169,29 @@ TEST_CASE ("Decoded mipmap bytes outlive the LZ4 input") {
     const auto mipmap = TextureParser::parseMipmap (*reader (data), header);
     REQUIRE (std::string (mipmap->uncompressedData.get (), mipmap->uncompressedSize) == "RGBA");
 }
+
+TEST_CASE ("Package entries must fit within the data after the directory") {
+    std::string b;
+    u32 (b, 8);
+    b += "PKGV0001";
+    u32 (b, 1);
+    u32 (b, 1);
+    b += "x";
+    u32 (b, 1);
+    u32 (b, 2);
+    REQUIRE_NOTHROW (PackageParser::parse (streamOf (b + "abc")));
+    REQUIRE_THROWS (PackageParser::parse (streamOf (b + "ab")));
+}
+
+TEST_CASE ("TextureParser rejects short LZ4 output") {
+    std::string data;
+    u32 (data, 1);
+    u32 (data, 1);
+    u32 (data, 1);
+    u32 (data, 4);
+    u32 (data, 4);
+    data += "\x30RGB";
+    Texture header;
+    header.containerVersion = ContainerVersion_TEXB0002;
+    REQUIRE_THROWS (TextureParser::parseMipmap (*reader (data), header));
+}

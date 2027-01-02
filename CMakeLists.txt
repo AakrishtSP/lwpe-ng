@@ -794,6 +794,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/EffectFusion.cpp
         src/WallpaperEngine/Testing/Cases/CursorSize.cpp
         src/WallpaperEngine/Testing/Cases/AudioSeek.cpp
+        src/WallpaperEngine/Testing/Cases/AudioStream.cpp
         src/WallpaperEngine/Testing/Cases/ShaderCache.cpp
         src/WallpaperEngine/Testing/Cases/ShellCompletions.cpp)
 endif()
@@ -829,6 +830,9 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     ${LWPE_QJS_LIBS})
 
 if (BUILD_TESTING)
+    if(WAYLAND_SUPPORT_FOUND)
+        target_sources(tests PRIVATE src/WallpaperEngine/Testing/Cases/WaylandSeat.cpp)
+    endif()
     target_link_libraries (tests PRIVATE
         Catch2::Catch2WithMain
         ${OPENGL_LIBRARIES}

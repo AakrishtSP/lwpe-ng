@@ -5,7 +5,9 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GL/glew.h>
+#include <map>
 #include <wayland-client.h>
+#include "WaylandSeat.h"
 #include <wayland-cursor.h>
 #include <wayland-egl.h>
 
@@ -56,7 +58,7 @@ public:
 	wl_compositor* compositor = nullptr;
 	wl_shm* shm = nullptr;
 	zwlr_layer_shell_v1* layerShell = nullptr;
-	wl_seat* seat = nullptr;
+	std::map<uint32_t, WaylandSeat> seats;
 	zxdg_output_manager_v1* xdgOutputManager = nullptr;
 	wp_fractional_scale_manager_v1* fractionalScaleManager = nullptr;
 	wp_viewporter* viewporter = nullptr;

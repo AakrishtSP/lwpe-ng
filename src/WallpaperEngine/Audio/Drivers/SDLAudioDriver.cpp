@@ -114,15 +114,11 @@ SDLAudioDriver::SDLAudioDriver (
 }
 
 SDLAudioDriver::~SDLAudioDriver () {
-    if (!this->m_initialized) {
-	return;
-    }
-
-    if (this->m_deviceID != 0) {
+    if (this->m_initialized) {
 	SDL_CloseAudioDevice (this->m_deviceID);
+	SDL_QuitSubSystem (SDL_INIT_AUDIO);
     }
-
-    SDL_QuitSubSystem (SDL_INIT_AUDIO);
+    SDL_DestroyMutex (this->m_streamListMutex);
 }
 
 int SDLAudioDriver::addStream (AudioStream* stream) {

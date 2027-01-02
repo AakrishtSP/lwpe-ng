@@ -24,7 +24,7 @@ ReadStreamSharedPtr PackageAdapter::open (const std::filesystem::path& path) con
     }
 
     // read file into memory
-    auto buffer = std::make_unique<char[]> (it->get ()->length);
+    auto buffer = std::make_unique_for_overwrite<char[]> (it->get ()->length);
 
     // go to the file's position and read into the buffer
     this->package->file->base ().seekg (it->get ()->offset + this->package->baseOffset, std::ios::beg);

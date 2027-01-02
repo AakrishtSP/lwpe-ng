@@ -4,9 +4,7 @@
 
 #include "WallpaperEngine/Input/MouseInput.h"
 
-#include <chrono>
 #include <glm/vec2.hpp>
-#include <optional>
 
 namespace WallpaperEngine::Render::Drivers {
 namespace Output {
@@ -23,10 +21,8 @@ class WaylandMouseInput final : public MouseInput {
 public:
     explicit WaylandMouseInput (const WallpaperEngine::Render::Drivers::WaylandOpenGLDriver& driver);
 
-    /**
-     * Takes current mouse position and updates it
-     */
-    void update () override;
+    // Wayland delivers positions through pointer events.
+    void update () override { }
 
     /**
      * The virtual pointer's position
@@ -45,15 +41,7 @@ public:
 
 private:
     [[nodiscard]] const Render::Drivers::Output::WaylandOutputViewport* getActiveOutputViewport () const;
-    [[nodiscard]] std::optional<glm::dvec2> queryHyprlandCursorPosition () const;
-
-    /**
-     * Wayland: Driver
-     */
     const WallpaperEngine::Render::Drivers::WaylandOpenGLDriver& m_waylandDriver;
-
-    glm::dvec2 m_pos = {};
-    std::chrono::steady_clock::time_point m_lastHyprlandQuery = {};
 };
 } // namespace WallpaperEngine::Input::Drivers
 

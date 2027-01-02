@@ -121,7 +121,10 @@ TEST_CASE ("Runtime config: save updates managed keys and preserves comments and
     REQUIRE (RuntimeConfig::applySetting (context, "brightness", "1.25", false, error));
     REQUIRE (RuntimeConfig::applySetting (context, "flip_x", "true", false, error));
     REQUIRE (RuntimeConfig::applySetting (context, "image_filter", "lutx32_amber", false, error));
+    const auto unrelated = path.string () + ".tmp";
+    std::ofstream (unrelated) << "preserve";
     REQUIRE (RuntimeConfig::saveConfigFile (path, context, error));
+    CHECK (std::filesystem::exists (unrelated));
 
     std::ifstream input (path);
     std::stringstream buffer;

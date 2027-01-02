@@ -18,6 +18,6 @@ struct FileEntry {
 struct Package {
     BinaryReaderUniquePtr file;
     FileEntryList files;
-    uint32_t baseOffset;
+    std::streamoff baseOffset;
 };
 }

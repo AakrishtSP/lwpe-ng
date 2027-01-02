@@ -1,3 +1,4 @@
+#include "WallpaperEngine/Input/Drivers/WaylandPointer.h"
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <glm/glm.hpp>
@@ -153,4 +154,11 @@ TEST_CASE ("Coordinate conversion with different viewport sizes") {
 	double openglY = static_cast<double> (height) - glfwY;
 	CHECK (openglY == 600.0);
     }
+}
+TEST_CASE ("Wayland pointer centers at fractional scale and preserves a real bottom-left position") {
+    using WallpaperEngine::Input::Drivers::waylandPointerPosition;
+    const glm::ivec2 size { 1280, 800 };
+    CHECK (waylandPointerPosition (std::nullopt, size, 1.25) == glm::dvec2 (800, 500));
+    CHECK (waylandPointerPosition (glm::dvec2 (0, 800), size, 1.25) == glm::dvec2 (0, 0));
+    CHECK (waylandPointerPosition (glm::dvec2 (100, 200), size, 1.5) == glm::dvec2 (150, 900));
 }

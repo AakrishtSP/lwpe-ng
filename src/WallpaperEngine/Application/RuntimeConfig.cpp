@@ -9,7 +9,9 @@
 #include <cerrno>
 #include <climits>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <unistd.h>
 #include <fstream>
 #include <iomanip>
 #include <map>
@@ -590,6 +592,10 @@ bool RuntimeConfig::saveConfigFile (
 	while (std::getline (input, line)) {
 	    inputLines.push_back (line);
 	}
+	if (input.bad ()) {
+	    error = "failed while reading config file " + path.string ();
+	    return false;
+	}
     }
 
     std::vector<std::string> outputLines;
@@ -631,20 +637,28 @@ bool RuntimeConfig::saveConfigFile (
 	}
     }
 
-    const auto temporary = path.string () + ".tmp";
-    {
-	std::ofstream output (temporary, std::ios::trunc);
-	if (!output.is_open ()) {
-	    error = "cannot write config file " + path.string ();
-	    return false;
-	}
-	for (const auto& line : outputLines) {
-	    output << line << '\n';
-	}
-	if (!output.good ()) {
-	    error = "failed while writing config file " + path.string ();
-	    return false;
-	}
+    auto temporary = path.string () + ".tmp.XXXXXX";
+    const int fd = mkstemp (temporary.data ());
+    if (fd < 0) {
+	error = "cannot create temporary config file for " + path.string ();
+	return false;
+    }
+    auto* output = fdopen (fd, "w");
+    if (!output) {
+	close (fd);
+	std::filesystem::remove (temporary, ec);
+	error = "cannot write config file " + path.string ();
+	return false;
+    }
+    for (const auto& line : outputLines) {
+	std::fwrite (line.data (), 1, line.size (), output);
+	std::fputc ('\n', output);
+    }
+    const bool failed = std::ferror (output);
+    if (std::fclose (output) != 0 || failed) {
+	std::filesystem::remove (temporary, ec);
+	error = "failed while writing config file " + path.string ();
+	return false;
     }
     std::filesystem::rename (temporary, path, ec);
     if (ec) {

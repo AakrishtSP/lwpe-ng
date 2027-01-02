@@ -153,6 +153,8 @@ public:
     int decodeFrame (uint8_t* audioBuffer, int bufferSize);
 
 private:
+    explicit AudioStream (AudioContext& context) : m_audioContext (context) { }
+    AVPacket* popPacket ();
     /**
      * Initializes ffmpeg to read the given file
      *
@@ -190,6 +192,7 @@ private:
     AVCodecContext* m_context = nullptr;
     /** The format context that controls how data is read off the file */
     AVFormatContext* m_formatContext = nullptr;
+    AVIOContext* m_customIO = nullptr;
     /** The stream index for the audio being played */
     int m_audioStream = NO_AUDIO_STREAM;
     /** File data pointer */
