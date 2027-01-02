@@ -154,3 +154,18 @@ TEST_CASE ("TextureParser validates untrusted sizes and counts") {
 	REQUIRE_THROWS (TextureParser::parse (*reader (b)));
     }
 }
+
+TEST_CASE ("Decoded mipmap bytes outlive the LZ4 input") {
+    std::string data;
+    u32 (data, 1 /* width */);
+    u32 (data, 1 /* height */);
+    u32 (data, 1 /* compressed */);
+    u32 (data, 4 /* decoded size */);
+    u32 (data, 5 /* block size */);
+    data += "\x40RGBA"; // LZ4 block with four literal bytes
+
+    Texture header;
+    header.containerVersion = ContainerVersion_TEXB0002;
+    const auto mipmap = TextureParser::parseMipmap (*reader (data), header);
+    REQUIRE (std::string (mipmap->uncompressedData.get (), mipmap->uncompressedSize) == "RGBA");
+}

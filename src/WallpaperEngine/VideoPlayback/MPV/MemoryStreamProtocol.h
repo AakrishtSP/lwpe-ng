@@ -3,16 +3,14 @@
 
 #include <mpv/client.h>
 
-#include <cstring>
 #include <memory>
+#include <utility>
 
 namespace WallpaperEngine::VideoPlayback::MPV {
 class GLPlayer;
 struct MemoryStreamProtocol : Data::Utils::MemoryStream {
-    explicit MemoryStreamProtocol (const char* pointer, const size_t size) :
-	MemoryStream (std::unique_ptr<char[]> (new char[size]), size), m_size (size) {
-	memcpy (this->m_buffer.get (), pointer, size);
-    }
+    explicit MemoryStreamProtocol (std::unique_ptr<char[]> buffer, const size_t size) :
+	MemoryStream (std::move (buffer), size), m_size (size) { }
 
     void registerReadCallback (mpv_handle* handle);
 

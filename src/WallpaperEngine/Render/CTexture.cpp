@@ -31,7 +31,7 @@ CTexture::CTexture (RenderContext& context, TextureUniquePtr header) :
 
 	this->m_player = std::make_unique<GLPlayer> (
 	    this->getContext (), this->m_textureID[0],
-	    std::make_unique<MemoryStreamProtocol> (mipmap->uncompressedData.get (), mipmap->uncompressedSize),
+	    std::make_unique<MemoryStreamProtocol> (std::move (mipmap->uncompressedData), mipmap->uncompressedSize),
 	    this->m_header->textureWidth, this->m_header->textureHeight
 	);
 	// setup texture video player
@@ -101,6 +101,7 @@ CTexture::CTexture (RenderContext& context, TextureUniquePtr header) :
 		stbi_image_free (handle);
 	    }
 
+	    mipmap->uncompressedData.reset ();
 	    level++;
 	}
     }

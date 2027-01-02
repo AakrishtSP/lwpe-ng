@@ -98,12 +98,12 @@ MipmapSharedPtr TextureParser::parseMipmap (const BinaryReader& file, const Text
     result->uncompressedData = std::unique_ptr<char[]> (new char[result->uncompressedSize]);
 
     if (result->compression == 1) {
-	result->compressedData = std::unique_ptr<char[]> (new char[result->compressedSize]);
+	auto compressedData = std::make_unique_for_overwrite<char[]> (result->compressedSize);
 	// read the compressed data into the buffer
-	file.next (result->compressedData.get (), result->compressedSize);
+	file.next (compressedData.get (), result->compressedSize);
 	// finally decompress it
 	int bytes = LZ4_decompress_safe (
-	    result->compressedData.get (), result->uncompressedData.get (), result->compressedSize,
+	    compressedData.get (), result->uncompressedData.get (), result->compressedSize,
 	    result->uncompressedSize
 	);
 

@@ -110,8 +110,6 @@ struct Mipmap {
     int uncompressedSize = 0;
     /** Compress size of the mipmap */
     int compressedSize = 0;
-    /** Pointer to the compressed data */
-    std::unique_ptr<char[]> compressedData = nullptr;
     /** Pointer to the uncompressed data */
     std::unique_ptr<char[]> uncompressedData = nullptr;
     /** JSON data */
