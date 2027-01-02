@@ -85,6 +85,14 @@ WebBrowserContext::WebBrowserContext (WallpaperEngine::Application::WallpaperApp
     const std::string cache_path = this->m_cachePath.string ();
     // CefString(&settings.locales_dir_path) = "OffScreenCEF/godot/locales";
     // CefString(&settings.resources_dir_path) = "OffScreenCEF/godot/";
+#if defined(LWE_SYSTEM_CEF_RESOURCE_DIR)
+    {
+	const std::string resources = LWE_SYSTEM_CEF_RESOURCE_DIR;
+	const std::string locales = resources + "/locales";
+	cef_string_utf8_to_utf16 (resources.c_str (), resources.length (), &settings.resources_dir_path);
+	cef_string_utf8_to_utf16 (locales.c_str (), locales.length (), &settings.locales_dir_path);
+    }
+#endif
     // CefString(&settings.framework_dir_path) = "OffScreenCEF/godot/";
     // CefString(&settings.cache_path) = "OffScreenCEF/godot/";
     //  CefString(&settings.browser_subprocess_path) = "path/to/client"

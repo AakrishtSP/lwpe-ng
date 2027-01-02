@@ -54,6 +54,7 @@ option(CEF_NO_SANDBOX "Disable CEF/Chromium process sandbox (needed without setu
 # Download CEF of specified version for current platform
 # Specify the CEF distribution version.
 set(CEF_VERSION "135.0.17+gcbc1c5b+chromium-135.0.7049.52")
+option(LWPE_USE_SYSTEM_CEF "Use a distro-packaged CEF instead of downloading the binary distribution" OFF)
 # CEF_DISTRIBUTION_TYPE default value should be different based on the type of build
 # debug builds should use standard versions
 # while release version can do with the minimal version
@@ -116,14 +117,44 @@ endif()
 if(CEF_DISTRIBUTION_TYPE AND NOT CEF_DISTRIBUTION_TYPE STREQUAL "standard")
     set(CEF_PLATFORM "${CEF_PLATFORM}_${CEF_DISTRIBUTION_TYPE}")
 endif()
-message(STATUS "Using CEF for ${CMAKE_SYSTEM_NAME} - ${CEF_PLATFORM} (${CEF_ARCH_DETECTION})")
 include(DownloadCEF)
-DownloadCEF("${CEF_PLATFORM}" "${CEF_VERSION}" "${CMAKE_CURRENT_BINARY_DIR}/cef")
+if(LWPE_USE_SYSTEM_CEF)
+    message(STATUS "Using system-provided CEF")
+    find_package(CEF REQUIRED)
+    set(CEF_INCLUDE_PATH "${CEF_INCLUDE_DIR}")
+    set(CEF_LIB_DEBUG "${CEF_LIBRARY}")
+    set(CEF_LIB_RELEASE "${CEF_LIBRARY}")
+    set(CEF_BINARY_DIR "${CEF_LIBRARY}")
+    get_filename_component(CEF_SYSTEM_DIR "${CEF_LIBRARY}" DIRECTORY)
+    set(CEF_RESOURCE_DIR "${CEF_SYSTEM_DIR}")
+    set(CEF_BINARY_FILES "")
+    set(CEF_RESOURCE_FILES "")
+    # System FindCEF already added libcef_dll_wrapper; provide the few macros the
+    # official CEF CMake distribution defines and the project uses.
+    if(NOT COMMAND ADD_LOGICAL_TARGET)
+	macro(ADD_LOGICAL_TARGET target debug_lib release_lib)
+	    add_library(${target} SHARED IMPORTED)
+	    set_target_properties(${target} PROPERTIES IMPORTED_LOCATION "${CEF_LIBRARY}")
+	endmacro()
+    endif()
+    if(NOT COMMAND PRINT_CEF_CONFIG)
+	macro(PRINT_CEF_CONFIG)
+	    message(STATUS "System CEF: ${CEF_LIBRARY} (${CEF_VERSION})")
+	endmacro()
+    endif()
+    if(NOT COMMAND COPY_FILES)
+	macro(COPY_FILES target file_list source_dir target_dir)
+	endmacro()
+    endif()
+else()
+    message(STATUS "Using CEF for ${CMAKE_SYSTEM_NAME} - ${CEF_PLATFORM} (${CEF_ARCH_DETECTION})")
+    DownloadCEF("${CEF_PLATFORM}" "${CEF_VERSION}" "${CMAKE_CURRENT_BINARY_DIR}/cef")
 
-# add cef's cmake files to the lookup so we can use those directly
-list(APPEND CMAKE_MODULE_PATH "${CEF_ROOT}/cmake")
-
-find_package(CEF REQUIRED)
+    # add cef's cmake files to the lookup so we can use those directly
+    list(APPEND CMAKE_MODULE_PATH "${CEF_ROOT}/cmake")
+    find_package(CEF REQUIRED)
+    add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
+endif()
 
 set(LWE_SANITIZE "" CACHE STRING "Build with sanitizers: address, address;undefined or thread (tools/runtime_analysis.py)")
 
@@ -159,9 +190,10 @@ set(TARGET_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/output)
 # IMPORTANT: This must be set BEFORE any add_executable()/add_library() calls in this directory.
 set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
 set(CMAKE_INSTALL_RPATH "\$ORIGIN;\$ORIGIN/lib;\$ORIGIN/lib64")
+if(LWPE_USE_SYSTEM_CEF)
+    list(APPEND CMAKE_INSTALL_RPATH "${CEF_SYSTEM_DIR}")
+endif()
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH FALSE)
-
-add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
 
 # Wallpaper Engine shaders rely on loose HLSL-style GLSL. Use a thin patch set on
 # current upstream glslang/SPIRV-Cross instead of the old forks: prefer the
@@ -922,10 +954,16 @@ target_include_directories(linux-wallpaperengine-lib PUBLIC
     ${X11_INCLUDES}
     ${WAYLAND_OUTPUT_DIR})
 
+if(LWPE_USE_SYSTEM_CEF)
+    target_compile_definitions(linux-wallpaperengine-lib PUBLIC LWE_SYSTEM_CEF_RESOURCE_DIR="${CEF_SYSTEM_DIR}")
+endif()
+
 COPY_FILES(linux-wallpaperengine-lib "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${TARGET_OUTPUT_DIRECTORY}")
 COPY_FILES(linux-wallpaperengine-lib "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${TARGET_OUTPUT_DIRECTORY}")
 # remove the vulkan lib as chromium includes a broken libvulkan.so.1 with it
-file(REMOVE "${CEF_BINARY_DIR}/libvulkan.so.1")
+if(NOT LWPE_USE_SYSTEM_CEF)
+    file(REMOVE "${CEF_BINARY_DIR}/libvulkan.so.1")
+endif()
 set_target_properties(linux-wallpaperengine-lib PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${TARGET_OUTPUT_DIRECTORY})
 
@@ -941,14 +979,26 @@ add_executable(linux-wallpaperengine
 # "close symbol missing" + SIGTRAP (upstream issue #628).
 # Force an early DT_NEEDED entry; --as-needed would otherwise drop it because
 # main.cpp does not reference CEF symbols directly.
-target_link_options(linux-wallpaperengine PRIVATE
-    "LINKER:--push-state,--no-as-needed"
-    "${TARGET_OUTPUT_DIRECTORY}/libcef.so"
-    "LINKER:--pop-state"
-)
+if(LWPE_USE_SYSTEM_CEF)
+    target_link_options(linux-wallpaperengine PRIVATE
+	"LINKER:--push-state,--no-as-needed"
+	"${CEF_LIBRARY}"
+	"LINKER:--pop-state"
+    )
+else()
+    target_link_options(linux-wallpaperengine PRIVATE
+	"LINKER:--push-state,--no-as-needed"
+	"${TARGET_OUTPUT_DIRECTORY}/libcef.so"
+	"LINKER:--pop-state"
+    )
+endif()
 # Run from the build tree with the libcef copy in output/, next to icudtl.dat and the .pak
 # files. Otherwise the CEF SDK's Release/ folder comes first and ICU data can't be found.
-set_target_properties(linux-wallpaperengine PROPERTIES BUILD_RPATH "${TARGET_OUTPUT_DIRECTORY}")
+if(LWPE_USE_SYSTEM_CEF)
+    set_target_properties(linux-wallpaperengine PROPERTIES BUILD_RPATH "${TARGET_OUTPUT_DIRECTORY};${CEF_SYSTEM_DIR}")
+else()
+    set_target_properties(linux-wallpaperengine PROPERTIES BUILD_RPATH "${TARGET_OUTPUT_DIRECTORY}")
+endif()
 target_link_libraries (linux-wallpaperengine PUBLIC linux-wallpaperengine-lib)
 
 add_custom_command(TARGET linux-wallpaperengine POST_BUILD

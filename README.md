@@ -90,7 +90,7 @@ yay -S lwpe-ng-git
 ```
 
 > [!NOTE]
-> This builds the latest `main` of this fork. It provides the same `linux-wallpaperengine` command, so tools such as the DankMaterialShell plugin keep working, and it replaces `linux-wallpaperengine-git` (upstream's package) if you have it installed. It also installs the shorter aliases `lwpe` and `lwpe-ng`, the `lwpectl` control client, shell completions, and man pages (`man lwpe`, `man lwpectl`). The packaging file is in [`packaging/archlinux/PKGBUILD`](packaging/archlinux/PKGBUILD).
+> This builds the latest `main` of this fork. It provides the same `linux-wallpaperengine` command, so tools such as the DankMaterialShell plugin keep working, and it replaces `linux-wallpaperengine-git` (upstream's package) if you have it installed. It also installs the shorter aliases `lwpe` and `lwpe-ng`, the `lwpectl` control client, shell completions, and man pages (`man lwpe`, `man lwpectl`). The AUR package uses Arch's `cef` package (`-DLWPE_USE_SYSTEM_CEF=ON`) instead of downloading CEF/Chromium during the build. The packaging file is in [`packaging/archlinux/PKGBUILD`](packaging/archlinux/PKGBUILD).
 
 ### Get Wallpaper Engine assets
 
@@ -154,6 +154,9 @@ packages installed in `/opt/glslang-lwpe` and `/opt/spirv-cross-lwpe`
 (`glslang-lwpe` and `spirv-cross-lwpe` on the AUR) when present; otherwise it
 fetches upstream `vulkan-sdk-1.4.370.0` and applies [`patches/`](patches/) at
 configure time. Any other missing pinned dependency is fetched automatically.
+If your distro ships CEF headers, wrapper sources, and `libcef.so`
+(`cef` on Arch Linux), pass `-DLWPE_USE_SYSTEM_CEF=ON` to link against it
+instead of downloading the CEF binary distribution.
 There are no git submodules to initialize.
 
 Once the build process is finished, this should create a new `output` folder containing the app and all the required support files to run.
