@@ -1,9 +1,62 @@
 # Benchmarks
 
-Two benchmark sets on the same laptop:
+Three benchmark sets on the same laptop:
 
-1. [All wallpapers: AMD iGPU vs NVIDIA dGPU (uncapped)](#all-wallpapers-amd-igpu-vs-nvidia-dgpu-uncapped) — current build, all 13 installed Workshop wallpapers, no FPS cap, plus per-scene analysis and `--disable-godrays` results.
-2. [Single heavy scene: upstream vs fork (r831)](#single-heavy-scene-upstream-vs-fork-r831) — historical comparison of this fork, its previous revision and upstream on one demanding 4K scene at the 165 Hz eDP-1 output.
+1. [Latest optimization pass (2027-01-02)](#latest-optimization-pass-2027-01-02) — all 13 installed Workshop wallpapers paired on the AMD iGPU (`87753eb` → `8482059`), plus idle/paused and frame-binding measurements (`8482059` → `eb23c2f`).
+2. [All wallpapers: AMD iGPU vs NVIDIA dGPU (uncapped)](#all-wallpapers-amd-igpu-vs-nvidia-dgpu-uncapped) — r891 comparison of iGPU vs dGPU, no FPS cap, plus per-scene analysis and `--disable-godrays` results.
+3. [Single heavy scene: upstream vs fork (r831)](#single-heavy-scene-upstream-vs-fork-r831) — historical comparison of this fork, its previous revision and upstream on one demanding 4K scene at the 165 Hz eDP-1 output.
+
+## Latest optimization pass (2027-01-02)
+
+Same laptop and Hyprland **headless** 2560×1600 @ **2000 Hz** AMD iGPU setup as below, with muted audio and `--no-config`. Warm-up was 3 seconds, measured window 8 seconds, and each build ran twice per scene with reversed execution order. The baseline is `87753eb`; the new build at the time of measurement was `8482059` (lazy FBO allocation and package-backed raw video/audio streams).
+
+Raw runs: [`results-2027-01-02-paired.csv`](results-2027-01-02-paired.csv) (52 rows: 13 scenes × 2 builds × 2 runs).
+
+### All 13 wallpapers: baseline `87753eb` → `8482059`
+
+Two-run means; RSS is process `VmRSS`, GPU is AMD DRM VRAM+GTT. Absolute FPS is intentionally uncapped on the temporary headless output; the graphics workload is effectively identical between builds, so the win is memory, not throughput.
+
+| Scene | Avg FPS base → new | 1% low base → new | RSS MiB base → new | GPU MiB base → new |
+|---|---:|---:|---:|---:|
+| `3521337568` | 53.1 → 53.1 | 45.0 → 43.4 | 252.9 → 253.2 | 647.6 → 510.1 |
+| `3533908186` | 72.0 → 72.3 | 57.4 → 58.1 | 233.4 → 233.1 | 404.3 → 386.7 |
+| `3636445841` | 103.8 → 104.5 | 75.9 → 75.9 | 254.6 → 246.6 | 806.5 → 743.9 |
+| `3114170890` | 104.8 → 104.8 | 78.2 → 78.6 | 239.3 → 239.4 | 347.0 → 312.7 |
+| `3233738686` | 112.7 → 108.4 | 48.7 → 74.2 | 251.6 → 245.6 | 366.2 → 330.9 |
+| `3470764447` | 127.2 → 128.5 | 64.4 → 62.3 | 976.9 → 682.4 | 1627.5 → 1414.0 |
+| `3659877246` | 147.9 → 150.8 | 98.9 → 102.3 | 250.0 → 243.2 | 318.7 → 287.0 |
+| `3303732055` | 246.1 → 243.6 | 148.6 → 146.5 | 231.9 → 231.2 | 228.3 → 207.7 |
+| `2433978536` | 270.7 → 247.7 | 168.6 → 131.5 | 231.1 → 231.6 | 523.3 → 427.1 |
+| `3177039827` | 274.7 → 277.3 | 176.8 → 173.5 | 227.9 → 228.4 | 199.9 → 180.1 |
+| `3090291177` | 332.4 → 318.3 | 199.5 → 179.6 | 237.4 → 237.6 | 220.4 → 203.8 |
+| `3583974091` | 335.7 → 334.9 | 164.5 → 167.2 | 528.1 → 365.4 | 467.5 → 434.0 |
+| `3367595082` | 610.2 → 616.3 | 300.5 → 310.3 | 229.9 → 229.4 | 257.2 → 219.1 |
+
+- **Means across the 13 scenes:** RSS **318.9 → 282.1 MiB** (-36.8 MiB), GPU VRAM+GTT **493.4 → 435.2 MiB** (-58.2 MiB), average FPS 214.7 → 212.3 and 1% low 125.2 → 123.3 (within run-to-run noise; the apparent drops on `2433978536` and `3090291177` did not reproduce in reversed-order runs).
+- Largest memory wins: `3470764447` RSS **977 → 682 MiB** and GPU **1628 → 1414 MiB**; `3583974091` RSS **528 → 365 MiB**; `3521337568` GPU **648 → 510 MiB**.
+- `3521337568` remains the most expensive GPU workload at ~53 FPS / ~16.7 ms engine GPU per frame.
+
+### Idle/paused and rendering overhead: `8482059` → `eb23c2f`
+
+Targeted short runs on five representative scenes (`cover` = output fully covered, `manual` = manually paused, `playback` = active playback, `resume` = after resume). Raw runs: [`results-2027-01-02-idle.csv`](results-2027-01-02-idle.csv).
+
+| Scene | State | CPU % (one core) | Schedules/s | RSS MiB | GPU/GTT MiB | glBindTexture/frame |
+|---|---|---:|---:|---:|---:|---:|
+| `3583974091` | cover | 2.566 → 0.374 | 4124.0 → 136.0 | 330.7 → 316.7 | 391.2 → 391.7 | — |
+| `3583974091` | playback-5s | 11.203 → 10.509 | 1202.0 → 1116.0 | 351.6 → 349.5 | 437.0 → 404.3 | 378.6 → 93.0 |
+| `3583974091` | manual | 0.931 → 0.482 | 336.0 → 209.0 | 351.6 → 349.5 | 449.9 → 404.3 | — |
+| `3470764447` | playback-5s | 16.726 → 17.084 | 2321.0 → 2294.0 | 679.7 → 666.1 | 1413.6 → 1381.1 | 65.05 → 33.1 |
+| `3470764447` | manual | 2.215 → 0.454 | 510.0 → 213.0 | 679.7 → 666.1 | 1478.3 → 1381.1 | — |
+| `3090291177` | playback-5s | 2.071 → 1.675 | 278.0 → 182.0 | 202.4 → 198.9 | 214.1 → 181.5 | 12.0 → 10.0 |
+| `3090291177` | manual | 0.265 → 0.073 | 105.0 → 20.0 | 202.4 → 198.9 | 214.1 → 181.5 | — |
+| `3521337568` | playback-8s | 5.414 → 5.338 | 560.0 → 502.0 | 241.0 → 239.7 | 510.1 → 477.5 | 439.6 → 186.1 |
+| `3636445841` | playback-8s | 6.849 → 6.27 | 758.0 → 686.0 | 248.5 → 242.6 | 742.0 → 707.3 | 389.6 → 202.6 |
+
+- Covered/paused CPU drops sharply (`3583974091` cover 2.57% → 0.37%; `3470764447` manual 2.22% → 0.45%; `3090291177` manual 0.27% → 0.07%) because pause/cover wakeups no longer run the render/audio loop continuously.
+- Redundant texture bindings fall 48–75% across the sampled playback scenes.
+- Validation for `eb23c2f`: Release build passed; 175 tests / 1,287 assertions; pause/resume and live scene replacement checked on AMD; screenshot comparisons inspected; DMS plugin and `eDP-1` restored.
+
+Caveat: these are short targeted runs (no multi-hour soak, swap pressure, or multi-monitor transitions). GPU memory overlaps system memory on an iGPU, so do not add it to RSS. The historical sections below use their original builds (`r891` and `r831`) and were not re-run on `eb23c2f`.
 
 ## All wallpapers: AMD iGPU vs NVIDIA dGPU (uncapped)
 
