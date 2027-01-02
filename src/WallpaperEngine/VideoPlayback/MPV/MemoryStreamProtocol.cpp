@@ -7,7 +7,7 @@
 using namespace WallpaperEngine::VideoPlayback::MPV;
 
 int64_t mem_seek (void* cookie, const int64_t offset) {
-    const auto stream = static_cast<MemoryStreamProtocol*> (cookie);
+    const auto stream = static_cast<MemoryStreamProtocol*> (cookie)->input.get ();
 
     // sometimes the stream can get to fail state depending on what mpv did
     // seeking usually means we can ignore that and try seek
@@ -22,7 +22,9 @@ int64_t mem_seek (void* cookie, const int64_t offset) {
 }
 
 int64_t mem_read (void* cookie, char* buf, uint64_t bytes) {
-    return static_cast<MemoryStreamProtocol*> (cookie)->read (buf, bytes).gcount ();
+    auto& input = *static_cast<MemoryStreamProtocol*> (cookie)->input;
+    input.read (buf, bytes);
+    return input.bad () ? -1 : input.gcount ();
 }
 
 int64_t mem_size (void* cookie) { return static_cast<MemoryStreamProtocol*> (cookie)->m_size; }

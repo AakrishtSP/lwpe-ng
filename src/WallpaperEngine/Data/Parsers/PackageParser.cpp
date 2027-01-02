@@ -19,9 +19,8 @@ PackageUniquePtr PackageParser::parse (ReadStreamSharedPtr stream) {
 	sLog.exception ("Expected header to start with PKGV, got ", header);
     }
 
-    auto result = std::make_unique<Package> (Package {
-	.file = std::move (reader),
-    });
+    auto result = std::make_unique<Package> ();
+    result->file = std::move (reader);
 
     result->files = parseFileList (*result->file);
     result->baseOffset = result->file->base ().tellg ();

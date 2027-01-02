@@ -7,6 +7,7 @@
 #include "WallpaperEngine/Data/Parsers/PackageParser.h"
 #include "WallpaperEngine/Data/Utils/BinaryReader.h"
 #include "WallpaperEngine/Data/Utils/MemoryStream.h"
+#include "WallpaperEngine/Data/Utils/PackageStream.h"
 
 #include <algorithm>
 
@@ -23,11 +24,18 @@ ReadStreamSharedPtr PackageAdapter::open (const std::filesystem::path& path) con
 	throw std::filesystem::filesystem_error ("Cannot find file", path, std::error_code ());
     }
 
+    const auto offset = (*it)->offset + this->package->baseOffset;
+    if (path.extension () == ".tex") {
+	return std::make_shared<PackageStream> (this->package, offset, (*it)->length);
+    }
+
     // read file into memory
     auto buffer = std::make_unique_for_overwrite<char[]> (it->get ()->length);
 
     // go to the file's position and read into the buffer
-    this->package->file->base ().seekg (it->get ()->offset + this->package->baseOffset, std::ios::beg);
+    std::lock_guard lock (this->package->mutex);
+    this->package->file->base ().clear ();
+    this->package->file->base ().seekg (offset, std::ios::beg);
     this->package->file->next (buffer.get (), it->get ()->length);
 
     // create a memory stream and return that

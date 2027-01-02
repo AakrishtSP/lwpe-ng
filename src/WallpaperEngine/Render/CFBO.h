@@ -40,9 +40,11 @@ public:
     bool isReady () const override;
 
 private:
-    GLuint m_framebuffer = GL_NONE;
+    void allocate () const;
+
+    mutable GLuint m_framebuffer = GL_NONE;
     GLuint m_depthbuffer = GL_NONE;
-    GLuint m_texture = GL_NONE;
+    mutable GLuint m_texture = GL_NONE;
     glm::vec4 m_resolution = {};
     float m_scale = 0;
     std::string m_name = "";

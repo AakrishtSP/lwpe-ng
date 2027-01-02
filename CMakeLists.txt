@@ -790,6 +790,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/EffectFilter.cpp
         src/WallpaperEngine/Testing/Cases/VideoPacing.cpp
         src/WallpaperEngine/Testing/Cases/FramePacing.cpp
+        src/WallpaperEngine/Testing/Cases/FramebufferAllocation.cpp
         src/WallpaperEngine/Testing/Cases/EffectBounds.cpp
         src/WallpaperEngine/Testing/Cases/EffectFusion.cpp
         src/WallpaperEngine/Testing/Cases/CursorSize.cpp

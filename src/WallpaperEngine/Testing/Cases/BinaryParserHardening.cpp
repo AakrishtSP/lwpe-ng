@@ -9,6 +9,7 @@
 #include "WallpaperEngine/Data/Parsers/TextureParser.h"
 #include "WallpaperEngine/Data/Utils/BinaryReader.h"
 #include "WallpaperEngine/Data/Utils/MemoryStream.h"
+#include "WallpaperEngine/FileSystem/Adapters/Package.h"
 
 using namespace WallpaperEngine::Data::Utils;
 using namespace WallpaperEngine::Data::Parsers;
@@ -194,4 +195,44 @@ TEST_CASE ("TextureParser rejects short LZ4 output") {
     Texture header;
     header.containerVersion = ContainerVersion_TEXB0002;
     REQUIRE_THROWS (TextureParser::parseMipmap (*reader (data), header));
+}
+
+TEST_CASE ("Raw packaged video is seekable without materializing the payload") {
+    std::string payload (100000, 'a');
+    payload.back () = 'z';
+    const auto texture = validTexture (TextureFlags_Video, payload.size (), payload);
+    std::string pkg;
+    u32 (pkg, 8);
+    pkg += "PKGV0001";
+    u32 (pkg, 1);
+    u32 (pkg, 5);
+    pkg += "v.tex";
+    u32 (pkg, 2);
+    u32 (pkg, texture.size () + 1);
+    pkg += "xx" + texture + "!!";
+
+    auto open = [] (const auto& adapter) {
+	return TextureParser::parse (BinaryReader (adapter.open ("v.tex")))->images.at (0).front ();
+    };
+    MipmapSharedPtr first, second;
+    {
+	WallpaperEngine::FileSystem::Adapters::PackageAdapter adapter (PackageParser::parse (streamOf (pkg)));
+	first = open (adapter);
+	second = open (adapter);
+    }
+    REQUIRE_FALSE (first->uncompressedData);
+    REQUIRE (first->videoStream);
+    REQUIRE (second->videoStream);
+    auto& video = *first->videoStream;
+    video.seekg (-1, std::ios::end);
+    CHECK (second->videoStream->get () == 'a');
+    CHECK (video.get () == 'z');
+    CHECK (video.get () == std::char_traits<char>::eof ());
+    video.clear ();
+    video.seekg (0);
+    std::string actual (payload.size (), '\0');
+    REQUIRE (video.read (actual.data (), actual.size ()));
+    CHECK (actual == payload);
+    video.seekg (1, std::ios::cur);
+    CHECK (video.fail ());
 }

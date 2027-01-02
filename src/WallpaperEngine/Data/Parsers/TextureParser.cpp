@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include "TextureParser.h"
+#include "WallpaperEngine/Data/Utils/PackageStream.h"
 #include "WallpaperEngine/Data/Assets/Texture.h"
 #include "WallpaperEngine/Logging/Log.h"
 
@@ -93,6 +94,13 @@ MipmapSharedPtr TextureParser::parseMipmap (const BinaryReader& file, const Text
     const std::streamsize toRead = (result->compression == 1) ? result->compressedSize : result->uncompressedSize;
     if (toRead > file.remaining ()) {
 	sLog.exception ("Texture mipmap claims ", toRead, " bytes but only ", file.remaining (), " remain");
+    }
+
+    if (result->compression == 0 && (header.isVideoMp4 || (header.flags & TextureFlags_Video))) {
+	if (auto* stream = dynamic_cast<PackageStream*> (&file.base ())) {
+	    result->videoStream = stream->take (toRead);
+	    return result;
+	}
     }
 
     result->uncompressedData = std::unique_ptr<char[]> (new char[result->uncompressedSize]);

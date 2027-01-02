@@ -8,9 +8,13 @@
 
 namespace WallpaperEngine::VideoPlayback::MPV {
 class GLPlayer;
-struct MemoryStreamProtocol : Data::Utils::MemoryStream {
+struct MemoryStreamProtocol {
+    explicit MemoryStreamProtocol (std::unique_ptr<std::istream> stream, const size_t size) :
+	input (std::move (stream)), m_size (size) { }
+
+    std::unique_ptr<std::istream> input;
     explicit MemoryStreamProtocol (std::unique_ptr<char[]> buffer, const size_t size) :
-	MemoryStream (std::move (buffer), size), m_size (size) { }
+	MemoryStreamProtocol (std::make_unique<Data::Utils::MemoryStream> (std::move (buffer), size), size) { }
 
     void registerReadCallback (mpv_handle* handle);
 

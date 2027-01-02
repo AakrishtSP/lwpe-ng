@@ -4,6 +4,7 @@
 #include "WallpaperEngine/Data/Utils/BinaryReader.h"
 
 #include <cstdint>
+#include <mutex>
 #include <string>
 
 namespace WallpaperEngine::Data::Assets {
@@ -16,6 +17,7 @@ struct FileEntry {
 };
 
 struct Package {
+    std::mutex mutex;
     BinaryReaderUniquePtr file;
     FileEntryList files;
     std::streamoff baseOffset;

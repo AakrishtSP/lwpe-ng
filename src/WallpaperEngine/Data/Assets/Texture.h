@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <istream>
 #include <map>
 #include <memory>
 #include <string>
@@ -110,6 +111,8 @@ struct Mipmap {
     int uncompressedSize = 0;
     /** Compress size of the mipmap */
     int compressedSize = 0;
+    /** Raw video payloads in packages can be read directly by the player. */
+    std::unique_ptr<std::istream> videoStream;
     /** Pointer to the uncompressed data */
     std::unique_ptr<char[]> uncompressedData = nullptr;
     /** JSON data */

@@ -24,6 +24,6 @@ struct PackageAdapter final : Adapter {
     [[nodiscard]] bool exists (const std::filesystem::path& path) const override;
     [[nodiscard]] std::filesystem::path physicalPath (const std::filesystem::path& path) const override;
 
-    PackageUniquePtr package;
+    std::shared_ptr<Package> package;
 };
 }
