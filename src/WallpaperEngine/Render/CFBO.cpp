@@ -73,14 +73,13 @@ void CFBO::allocate () const {
 	sLog.exception ("Framebuffers are not properly set");
     }
 
-    // First use may be inside a clipped pass or one that masks alpha. Clear the whole layer to transparent.
+    // First use may be inside a clipped pass or one that masks alpha. Clear the whole layer.
     const auto scissor = glIsEnabled (GL_SCISSOR_TEST);
     GLboolean mask[4];
     glGetBooleanv (GL_COLOR_WRITEMASK, mask);
     glDisable (GL_SCISSOR_TEST);
     glColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    constexpr GLfloat transparent[4] {};
-    glClearBufferfv (GL_COLOR, 0, transparent);
+    glClearBufferfv (GL_COLOR, 0, &m_initialColor.x);
     glColorMask (mask[0], mask[1], mask[2], mask[3]);
     if (scissor) {
 	glEnable (GL_SCISSOR_TEST);

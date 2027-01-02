@@ -74,6 +74,7 @@ public:
      * @return The current application context
      */
     [[nodiscard]] ApplicationContext& getContext () const;
+    [[nodiscard]] bool allOutputsPaused () const { return m_isPaused; }
     /**
      * Renders a frame
      */

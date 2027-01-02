@@ -39,6 +39,8 @@ public:
     );
     ~CPass ();
 
+    static bool needsTextureOverride (int unit, bool activeSampler) { return unit > 0 && activeSampler; }
+
     static std::string wrapZeroTransparentRgbFragment (std::string fragment);
 
     void render (const std::vector<EffectBounds::Rect>* scissors = nullptr);
@@ -98,6 +100,7 @@ private:
     struct TextureChainEntry {
 	std::shared_ptr<const TextureProvider> texture;
 	std::shared_ptr<TextureChainEntry> next;
+	bool bindOverride = false;
     };
 
     enum UniformType {
@@ -216,7 +219,7 @@ private:
     [[nodiscard]] TextureAnimationState
     resolveTextureAnimationState (const std::shared_ptr<const TextureProvider>& texture) const;
     void bindTextureUnit (int index, const std::shared_ptr<const TextureProvider>& texture, uint32_t frame) const;
-    void bindTextureOverrides (uint32_t currentTexture, std::shared_ptr<const TextureProvider>& texture0) const;
+    void bindTextureOverrides () const;
     void setupRenderUniforms ();
     void setupRenderReferenceUniforms ();
     void setupRenderAttributes () const;

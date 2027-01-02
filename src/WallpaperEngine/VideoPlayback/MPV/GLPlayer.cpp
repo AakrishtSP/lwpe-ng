@@ -156,6 +156,10 @@ void GLPlayer::setPlaybackRate (double rate) {
 }
 
 void GLPlayer::setPaused () {
+    if (this->m_paused) {
+	return;
+    }
+    VideoPacing::reset (this->m_pacing);
     this->m_paused = true;
 
     if (this->m_handle) {
@@ -164,6 +168,9 @@ void GLPlayer::setPaused () {
 }
 
 void GLPlayer::clearPaused () {
+    if (!this->m_paused) {
+	return;
+    }
     this->m_paused = false;
 
     if (this->m_handle) {
@@ -489,6 +496,7 @@ void GLPlayer::stop () {
 	this->m_handle = nullptr;
     }
 
+    this->m_paused = false;
     this->m_renderedFrame = false;
     this->m_hasFrame = false;
     this->m_frameSerial = 0;

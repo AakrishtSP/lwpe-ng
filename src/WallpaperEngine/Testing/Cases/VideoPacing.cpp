@@ -78,3 +78,10 @@ TEST_CASE ("Video pacing never skips consecutive frames after a decoder stall") 
     CHECK_FALSE (shouldWait (state, now, period));
     CHECK_FALSE (shouldSkip (state, now, period));
 }
+
+TEST_CASE ("A shared scene video pauses only when all outputs stop and resumes on the first visible output") {
+    CHECK_FALSE (shouldUpdateTexturePause (true, false));
+    CHECK (shouldUpdateTexturePause (true, true));
+    CHECK (shouldUpdateTexturePause (false, true));
+    CHECK (shouldUpdateTexturePause (false, false));
+}

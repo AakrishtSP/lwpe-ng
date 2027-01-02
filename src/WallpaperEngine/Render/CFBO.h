@@ -15,6 +15,9 @@ public:
     );
     ~CFBO () override;
 
+    /** Clear value used when this target first acquires storage. */
+    void setInitialColor (glm::vec4 color) { m_initialColor = color; }
+
     [[nodiscard]] const std::string& getName () const;
     [[nodiscard]] const float& getScale () const;
     [[nodiscard]] TextureFormat getFormat () const override;
@@ -45,6 +48,7 @@ private:
     mutable GLuint m_framebuffer = GL_NONE;
     GLuint m_depthbuffer = GL_NONE;
     mutable GLuint m_texture = GL_NONE;
+    glm::vec4 m_initialColor { 0.0f };
     glm::vec4 m_resolution = {};
     float m_scale = 0;
     std::string m_name = "";

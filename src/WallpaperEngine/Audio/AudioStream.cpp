@@ -1,40 +1,22 @@
 #include "AudioStream.h"
 #include "AudioSeek.h"
+#include "Drivers/AudioDriver.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include <cassert>
 #include <cmath>
 #include <iostream>
 
-// maximum size of the queue to prevent reading too much data
-
 using namespace WallpaperEngine::Audio;
 
 int audio_read_thread (void* arg) {
-    SDL_mutex* waitMutex = SDL_CreateMutex ();
     auto* stream = static_cast<AudioStream*> (arg);
     AVPacket* packet = av_packet_alloc ();
 
-    if (waitMutex == nullptr) {
-	sLog.exception ("Cannot create mutex for audio playback waiting");
-    }
-
     if (packet == nullptr) {
-	SDL_DestroyMutex (waitMutex);
 	sLog.exception ("Cannot allocate packet for audio playback");
     }
 
-    while (stream->getAudioContext ().getApplicationContext ().state.general.keepRunning
-	   && stream->isInitialized ()) {
-	// give the cpu some time to play the queued frames if there's enough info there
-	if (stream->getQueueSize () >= MAX_QUEUE_SIZE
-	    || (stream->getQueuePacketCount () > MIN_FRAMES
-		&& (av_q2d (stream->getTimeBase ()) * stream->getQueueDuration () > 1.0))) {
-	    SDL_LockMutex (waitMutex);
-	    SDL_CondWaitTimeout (stream->getWaitCondition (), waitMutex, 10);
-	    SDL_UnlockMutex (waitMutex);
-	    continue;
-	}
-
+    while (stream->waitForQueueSpace ()) {
 	const int ret = av_read_frame (stream->getFormatContext (), packet);
 
 	if (ret == AVERROR_EOF) {
@@ -69,9 +51,6 @@ int audio_read_thread (void* arg) {
 
     av_packet_free (&packet);
 
-    // stop the audio too just in case
-    SDL_DestroyMutex (waitMutex);
-
     return 0;
 }
 
@@ -89,37 +68,14 @@ static int audio_read_data_callback (void* streamarg, uint8_t* buffer, int buffe
 	return AVERROR_INVALIDDATA;
     }
 
-    // return read bytes only
-    return stream->getBuffer ()->gcount ();
+    const auto count = stream->getBuffer ()->gcount ();
+    return count > 0 ? static_cast<int> (count) : AVERROR_EOF;
 }
 
 int64_t audio_seek_data_callback (void* streamarg, int64_t offset, int whence) {
     const auto stream = static_cast<AudioStream*> (streamarg);
 
-    // reset error state
-    stream->getBuffer ()->clear ();
-
-    if (whence & AVSEEK_SIZE) {
-	const auto current = stream->getBuffer ()->tellg ();
-	stream->getBuffer ()->seekg (0, std::ios_base::end);
-	const auto end = stream->getBuffer ()->tellg ();
-	stream->getBuffer ()->seekg (current, std::ios_base::beg);
-	return end;
-    }
-
-    switch (normalizeSeekWhence (whence)) {
-	case SEEK_CUR:
-	    stream->getBuffer ()->seekg (offset, std::ios_base::cur);
-	    break;
-	case SEEK_SET:
-	    stream->getBuffer ()->seekg (offset, std::ios_base::beg);
-	    break;
-	case SEEK_END:
-	    stream->getBuffer ()->seekg (offset, std::ios_base::end);
-	    break;
-    }
-
-    return 0;
+    return seekAudio (*stream->getBuffer (), offset, whence);
 }
 
 AudioStream::AudioStream (AudioContext& context, const std::string& filename) : AudioStream (context) {
@@ -260,6 +216,7 @@ void AudioStream::loadCustomContent (const char* filename) {
 }
 
 void AudioStream::initialize () {
+    this->m_audioContext.getDriver ().ensureOutput ();
     this->m_queue = new PacketQueue;
 #if FF_API_FIFO_OLD_API
     this->m_queue->packetList = av_fifo_alloc (sizeof (MyAVPacketList));
@@ -395,6 +352,7 @@ bool AudioStream::dequeuePacket () {
 	if (auto* packet = this->popPacket ()) {
 	    av_packet_move_ref (this->m_decodePacket, packet);
 	    av_packet_free (&packet);
+	    SDL_CondSignal (this->m_queue->wait);
 	    packetTransferred = true;
 	    break;
 	}
@@ -427,13 +385,19 @@ bool AudioStream::isRepeat () const { return this->m_repeat; }
 
 ReadStreamSharedPtr& AudioStream::getBuffer () { return this->m_buffer; }
 
-SDL_cond* AudioStream::getWaitCondition () const { return this->m_queue->wait; }
-
-size_t AudioStream::getQueueSize () const {
+bool AudioStream::waitForQueueSpace () {
     SDL_LockMutex (this->m_queue->mutex);
-    const size_t size = this->m_queue->size;
+    const auto running = [this] {
+	return this->m_initialized.load () && this->m_audioContext.getApplicationContext ().state.general.keepRunning;
+    };
+    while (running () && (this->m_queue->size >= MAX_QUEUE_SIZE
+			  || (this->m_queue->nb_packets > MIN_FRAMES
+			      && av_q2d (this->getTimeBase ()) * this->m_queue->duration > 1.0))) {
+	SDL_CondWait (this->m_queue->wait, this->m_queue->mutex);
+    }
+    const bool ready = running ();
     SDL_UnlockMutex (this->m_queue->mutex);
-    return size;
+    return ready;
 }
 
 int AudioStream::getQueuePacketCount () const {
@@ -451,13 +415,6 @@ AVRational AudioStream::getTimeBase () const {
     return this->m_formatContext->streams[this->m_audioStream]->time_base;
 }
 
-int64_t AudioStream::getQueueDuration () const {
-    SDL_LockMutex (this->m_queue->mutex);
-    const int64_t duration = this->m_queue->duration;
-    SDL_UnlockMutex (this->m_queue->mutex);
-    return duration;
-}
-
 SDL_mutex* AudioStream::getMutex () const { return this->m_queue->mutex; }
 
 void AudioStream::stop () {
@@ -468,15 +425,13 @@ void AudioStream::stop () {
 	return;
     }
 
-    // wake the read thread if it's waiting for the queue to drain
-    if (this->m_queue->wait != nullptr) {
-	SDL_CondBroadcast (this->m_queue->wait);
-    }
-
-    // wake anything waiting for packets (the audio callback) and mark the stream as done
+    // Wake both sides under the queue lock so a reader entering the wait cannot miss stop.
     if (this->m_queue->mutex != nullptr && this->m_queue->cond != nullptr) {
 	SDL_LockMutex (this->m_queue->mutex);
 	this->m_finished.store (true);
+	if (this->m_queue->wait) {
+	    SDL_CondBroadcast (this->m_queue->wait);
+	}
 	SDL_CondBroadcast (this->m_queue->cond);
 	SDL_UnlockMutex (this->m_queue->mutex);
     }

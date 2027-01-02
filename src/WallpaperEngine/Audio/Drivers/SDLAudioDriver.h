@@ -31,6 +31,7 @@ public:
 	Recorders::PlaybackRecorder& recorder
     );
     ~SDLAudioDriver () override;
+    void ensureOutput () override;
 
     /** @inheritdoc */
     int addStream (AudioStream* stream) override;

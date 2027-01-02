@@ -93,22 +93,12 @@ public:
      * @return The file data buffer
      */
     [[nodiscard]] ReadStreamSharedPtr& getBuffer ();
-    /**
-     * @return The SDL_cond used to signal waiting for data
-     */
-    [[nodiscard]] SDL_cond* getWaitCondition () const;
-    /**
-     * @return The data queue size
-     */
-    [[nodiscard]] size_t getQueueSize () const;
+    /** Wait for the decoder to make room, or return false on shutdown. */
+    bool waitForQueueSpace ();
     /**
      * @return The amount of packets ready to be converted and played
      */
     [[nodiscard]] int getQueuePacketCount () const;
-    /**
-     * @return The duration (in seconds) of the queued data to be played
-     */
-    [[nodiscard]] int64_t getQueueDuration () const;
     /**
      * @return Time unit used for packet playback
      */

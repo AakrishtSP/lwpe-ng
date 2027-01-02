@@ -59,6 +59,7 @@ public:
      * Some textures need to be updated
      */
     void update () const override;
+    void setVideoPaused (bool paused) const;
     bool isReady () const override;
     [[nodiscard]] bool isVideo () const override;
     [[nodiscard]] uint64_t getContentVersion () const override;

@@ -261,8 +261,20 @@ void CTexture::decrementUsageCount () const {
     }
 }
 
+void CTexture::setVideoPaused (bool paused) const {
+    if (this->m_player) {
+	if (paused) {
+	    this->m_player->setPaused ();
+	} else {
+	    this->m_player->clearPaused ();
+	}
+    }
+}
+
 void CTexture::update () const {
     if (this->m_player) {
+	// A running playlist can acquire a shared texture from a still-paused output.
+	this->m_player->clearPaused ();
 	this->m_player->render ();
     }
 }

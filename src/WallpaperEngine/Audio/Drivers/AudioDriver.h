@@ -35,6 +35,8 @@ namespace Audio {
 	    );
 
 	    virtual ~AudioDriver () = default;
+	    /** Prepare the output format before the first stream initializes its resampler. */
+	    virtual void ensureOutput () { }
 	    /**
 	     * Registers the given stream in the driver for playing
 	     *

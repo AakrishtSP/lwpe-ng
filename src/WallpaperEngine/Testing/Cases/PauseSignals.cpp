@@ -3,6 +3,7 @@
 #include "WallpaperEngine/Application/ApplicationContext.h"
 #include "WallpaperEngine/Application/PauseSignals.h"
 
+#include <chrono>
 #include <csignal>
 #include <fcntl.h>
 #include <poll.h>
@@ -113,4 +114,18 @@ TEST_CASE ("The wake up fd is closed once PauseSignals is gone") {
 
     REQUIRE (context.state.general.pauseWakeFd == -1);
     REQUIRE (fcntl (fd, F_GETFD) == -1);
+}
+
+TEST_CASE ("Paused rendering sleeps between checks and consumes pending resume signals") {
+    ApplicationContext context (1, const_cast<char**> (pauseArgv));
+    PauseSignals signals (context);
+    const int fd = context.state.general.pauseWakeFd;
+    REQUIRE (fd >= 0);
+    const auto start = std::chrono::steady_clock::now ();
+    PauseSignals::waitWhilePaused (fd);
+    CHECK (std::chrono::steady_clock::now () - start >= std::chrono::milliseconds (10));
+    REQUIRE (std::raise (SIGUSR2) == 0);
+    REQUIRE (readable (fd));
+    PauseSignals::waitWhilePaused (fd);
+    CHECK_FALSE (readable (fd));
 }

@@ -29,11 +29,10 @@ void audio_callback (void* userdata, uint8_t* streamData, int length) {
 	    continue;
 	}
 
-	// Only wake the read thread and skip when neither decoded samples nor queued packets are
+	// Skip when neither decoded samples nor queued packets are
 	// left. Checking the packet queue alone dropped the tail already decoded into audio_buf
 	// whenever the queue caught up between two audio callbacks.
 	if (buffer->audio_buf_index >= buffer->audio_buf_size && buffer->stream->isQueueEmpty ()) {
-	    SDL_CondSignal (buffer->stream->getWaitCondition ());
 	    continue;
 	}
 
@@ -80,8 +79,13 @@ SDLAudioDriver::SDLAudioDriver (
     Recorders::PlaybackRecorder& recorder
 ) : AudioDriver (applicationContext, detector, recorder), m_audioSpec () {
     this->m_streamListMutex = SDL_CreateMutex ();
+}
 
-    if (!applicationContext.settings.audio.enabled) {
+void SDLAudioDriver::ensureOutput () {
+    if (this->m_initialized) {
+	return;
+    }
+    if (!this->getApplicationContext ().settings.audio.enabled) {
 	sLog.out ("Audio is disabled, not opening any audio device");
 	return;
     }
@@ -105,6 +109,7 @@ SDLAudioDriver::SDLAudioDriver (
 
     if (this->m_deviceID == 0) {
 	sLog.error ("SDL_OpenAudioDevice: ", SDL_GetError ());
+	SDL_QuitSubSystem (SDL_INIT_AUDIO);
 	return;
     }
 

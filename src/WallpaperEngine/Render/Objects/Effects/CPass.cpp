@@ -217,7 +217,7 @@ void CPass::setupRenderTexture () {
     const auto animation = this->resolveTextureAnimationState (texture0);
 
     this->bindTextureUnit (0, texture0, animation.currentTexture);
-    this->bindTextureOverrides (animation.currentTexture, texture0);
+    this->bindTextureOverrides ();
 
     if (texture0 != nullptr) {
 	this->m_texture0Resolution = *texture0->getResolution ();
@@ -316,8 +316,12 @@ void CPass::bindTextureUnit (int index, const std::shared_ptr<const TextureProvi
     glBindTexture (GL_TEXTURE_2D, texture->getTextureID (frame));
 }
 
-void CPass::bindTextureOverrides (uint32_t currentTexture, std::shared_ptr<const TextureProvider>& texture0) const {
-    for (auto [index, chain] : this->m_textures) {
+void CPass::bindTextureOverrides () const {
+    for (const auto& [index, head] : this->m_textures) {
+	if (!head->bindOverride) {
+	    continue;
+	}
+	auto chain = head.get ();
 	// find the expected texture
 	auto expectedTexture = chain->texture;
 
@@ -336,7 +340,7 @@ void CPass::bindTextureOverrides (uint32_t currentTexture, std::shared_ptr<const
 		break;
 	    }
 
-	    chain = chain->next;
+	    chain = chain->next.get ();
 	    expectedTexture = chain == nullptr ? nullptr : chain->texture;
 	} while (chain != nullptr);
 
@@ -348,11 +352,7 @@ void CPass::bindTextureOverrides (uint32_t currentTexture, std::shared_ptr<const
 	    expectedTexture = this->m_input;
 	}
 
-	this->bindTextureUnit (index, expectedTexture, index == 0 ? currentTexture : 0);
-
-	if (index == 0) {
-	    texture0 = expectedTexture;
-	}
+	this->bindTextureUnit (index, expectedTexture, 0);
     }
 }
 
@@ -618,8 +618,10 @@ void CPass::cleanupRenderSetup () {
     glActiveTexture (GL_TEXTURE0);
     glBindTexture (GL_TEXTURE_2D, 0);
 
-    // continue on the map from the second texture
-    for (const auto& index : this->m_textures | std::views::keys) {
+    for (const auto& [index, head] : this->m_textures) {
+	if (!head->bindOverride) {
+	    continue;
+	}
 	glActiveTexture (GL_TEXTURE0 + index);
 	glBindTexture (GL_TEXTURE_2D, 0);
     }
@@ -1277,12 +1279,12 @@ void CPass::setupTextureUniforms () {
     this->addUniform ("g_Texture0Resolution", &this->m_texture0Resolution);
 
     for (const auto& [textureIndex, expectedTexture] : this->m_textures) {
-	std::ostringstream namestream;
-
-	namestream << "g_Texture" << textureIndex << "Resolution";
+	// Unit zero was resolved with its animation frame. Keep metadata for optimized-out samplers.
+	const auto sampler = "g_Texture" + std::to_string (textureIndex);
+	expectedTexture->bindOverride = needsTextureOverride (textureIndex, this->m_uniforms.contains (sampler));
 
 	texture = this->resolveTexture (expectedTexture->texture, textureIndex, texture);
-	this->addUniform (namestream.str (), texture->getResolution ());
+	this->addUniform (sampler + "Resolution", texture->getResolution ());
     }
 
     this->addUniform ("g_Texture0Resolution", &this->m_texture0Resolution);

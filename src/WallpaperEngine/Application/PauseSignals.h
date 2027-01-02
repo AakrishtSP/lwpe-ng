@@ -28,6 +28,7 @@ public:
      * @param fd The context's pauseWakeFd
      */
     static void drainWakeFd (int fd);
+    static void waitWhilePaused (int fd);
 
 private:
     ApplicationContext& m_context;

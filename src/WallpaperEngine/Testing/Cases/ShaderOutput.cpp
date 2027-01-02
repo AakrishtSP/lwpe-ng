@@ -22,3 +22,10 @@ TEST_CASE ("Transparent RGB wrapper leaves sources without a main untouched") {
     const std::string source = "float helper () { return 1.0; }\n";
     CHECK (CPass::wrapZeroTransparentRgbFragment (source) == source);
 }
+
+TEST_CASE ("Pass overrides bind only live secondary samplers") {
+    CHECK_FALSE (CPass::needsTextureOverride (0, true));
+    CHECK_FALSE (CPass::needsTextureOverride (1, false));
+    CHECK (CPass::needsTextureOverride (1, true));
+    CHECK (CPass::needsTextureOverride (7, true));
+}

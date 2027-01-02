@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdint>
+#include <poll.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
 
@@ -63,4 +64,12 @@ void PauseSignals::drainWakeFd (const int fd) {
 
     // non-blocking, and one read resets an eventfd's counter
     while (read (fd, &count, sizeof (count)) == -1 && errno == EINTR) { }
+}
+
+void PauseSignals::waitWhilePaused (const int fd) {
+    // Keep control requests responsive between the detector's 250 ms refreshes.
+    pollfd wake { fd, POLLIN, 0 };
+    if (poll (&wake, 1, 50) > 0 && (wake.revents & POLLIN)) {
+	drainWakeFd (fd);
+    }
 }

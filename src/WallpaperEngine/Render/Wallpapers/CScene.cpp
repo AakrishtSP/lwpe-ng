@@ -5,6 +5,7 @@
 #include "WallpaperEngine/Render/Objects/CText.h"
 #include <cmath>
 
+#include "WallpaperEngine/Render/CTexture.h"
 #include "WallpaperEngine/Render/WallpaperState.h"
 #include "WallpaperEngine/Data/Model/PointLight.h"
 
@@ -132,9 +133,7 @@ CScene::CScene (
 	"_rt_FullDepthBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { targetWidth, targetHeight },
 	{ targetWidth, targetHeight }
     );
-    glBindFramebuffer (GL_FRAMEBUFFER, fullDepthBuffer->getFramebuffer ());
-    glClearColor (1.0f, 1.0f, 1.0f, 1.0f);
-    glClear (GL_COLOR_BUFFER_BIT);
+    fullDepthBuffer->setInitialColor (glm::vec4 (1.0f));
 
     // set clear color
     const glm::vec3 clearColor = scene->colors.clear->value->getVec3 ();
@@ -370,9 +369,17 @@ ScriptEngine& CScene::getScriptEngine () const { return *this->m_scriptEngine; }
 Camera& CScene::getCamera () const { return *this->m_camera; }
 
 void CScene::setPause (const bool newState) {
+    const bool updateVideo = VideoPlayback::MPV::VideoPacing::shouldUpdateTexturePause (
+	newState, this->getContext ().getApp ().allOutputsPaused ()
+    );
     for (const auto& cur : this->m_objectsByRenderOrder) {
 	if (cur->is<Objects::CSound> ()) {
 	    cur->as<Objects::CSound> ()->setPause (newState);
+	} else if (updateVideo && cur->is<Objects::CImage> ()) {
+	    const auto texture = cur->as<Objects::CImage> ()->getTexture ();
+	    if (const auto* video = dynamic_cast<const CTexture*> (texture.get ())) {
+		video->setVideoPaused (newState);
+	    }
 	}
     }
 }

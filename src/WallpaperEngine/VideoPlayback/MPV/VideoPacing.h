@@ -18,6 +18,11 @@ inline double tolerance (const double period) { return std::min (0.004, period *
 
 inline void reset (State& state) { state = State {}; }
 
+// A shared texture must keep playing while any output is visible.
+inline bool shouldUpdateTexturePause (bool pause, bool allOutputsPaused) {
+    return !pause || allOutputsPaused;
+}
+
 inline void prepare (State& state, const double now, const double period) {
     if (!state.initialized || now - state.nextDue > 0.25) {
 	state.nextDue = now;

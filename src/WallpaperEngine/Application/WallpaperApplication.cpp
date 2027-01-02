@@ -1,4 +1,5 @@
 #include "WallpaperApplication.h"
+#include "PauseSignals.h"
 
 #include "Steam/FileSystem/FileSystem.h"
 #include "WallpaperEngine/Application/ApplicationState.h"
@@ -27,14 +28,9 @@
 #include <climits>
 #include <numeric>
 #include <tuple>
-#include <unistd.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
 #include <thread>
-
-#define FULLSCREEN_CHECK_WAIT_TIME 250
-// while paused by SIGUSR1 nothing needs polling, and SIGUSR2 interrupts the sleep anyway
-#define PAUSE_REQUEST_WAIT_TIME 100000
 
 /** How long to wait for video wallpapers to produce their first frame before capturing anyway */
 constexpr auto SCREENSHOT_READY_TIMEOUT = std::chrono::seconds (3);
@@ -443,6 +439,12 @@ bool WallpaperApplication::setScene (
 	    group.background = backgroundPath;
 	}
 	this->m_context.settings.general.defaultBackground = backgroundPath;
+	// A replacement created by the control socket starts playing even during a pause.
+	if (this->m_isPaused) {
+	    this->m_renderContext->setPause (true);
+	} else if (!this->m_pausedOutputs.empty ()) {
+	    this->m_renderContext->setPause (this->m_pausedOutputs);
+	}
 	return true;
     } catch (const std::exception& e) {
 	// Destroy new wallpapers before their projects, then restore the previous backgrounds.
@@ -1206,7 +1208,7 @@ void WallpaperApplication::render () {
     if (this->m_isPaused) {
 	// restart the playback clock baseline after the pause instead of jumping forward by the pause duration
 	this->m_lastRenderTime = -1.0;
-	usleep (this->m_context.state.general.pauseRequested ? PAUSE_REQUEST_WAIT_TIME : FULLSCREEN_CHECK_WAIT_TIME);
+	PauseSignals::waitWhilePaused (this->m_context.state.general.pauseWakeFd);
 
 	// the driver's events aren't dispatched while paused, so an output that was removed in the meantime
 	// would still be a viewport, and could get resumed and drawn to. Frame callbacks dispatched here don't
@@ -1218,6 +1220,7 @@ void WallpaperApplication::render () {
 	if (this->shouldPause () && this->m_context.state.general.keepRunning) {
 	    return;
 	}
+	this->m_isPaused = false;
 	// resume everything, except outputs that still have a fullscreen window (only with
 	// --fullscreen-pause-per-monitor)
 	m_renderContext->setPause (this->m_pausedOutputs);
@@ -1239,8 +1242,6 @@ void WallpaperApplication::render () {
 		playlist.lastUpdate += pausedDuration;
 	    }
 	}
-
-	this->m_isPaused = false;
     } else {
 	// update g_Daytime
 	time (&seconds);

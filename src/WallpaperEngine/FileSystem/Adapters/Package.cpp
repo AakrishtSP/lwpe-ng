@@ -25,7 +25,9 @@ ReadStreamSharedPtr PackageAdapter::open (const std::filesystem::path& path) con
     }
 
     const auto offset = (*it)->offset + this->package->baseOffset;
-    if (path.extension () == ".tex") {
+    const auto extension = path.extension ();
+    if (extension == ".tex" || extension == ".mp3" || extension == ".ogg" || extension == ".wav"
+	|| extension == ".flac") {
 	return std::make_shared<PackageStream> (this->package, offset, (*it)->length);
     }
 

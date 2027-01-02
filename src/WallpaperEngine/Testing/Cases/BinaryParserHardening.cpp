@@ -236,3 +236,27 @@ TEST_CASE ("Raw packaged video is seekable without materializing the payload") {
     video.seekg (1, std::ios::cur);
     CHECK (video.fail ());
 }
+
+TEST_CASE ("Packaged sound tracks open without reading the whole track") {
+    for (const std::string name : { "a.mp3", "a.ogg", "a.wav", "a.flac" }) {
+	std::string pkg;
+	u32 (pkg, 8);
+	pkg += "PKGV0001";
+	u32 (pkg, 1);
+	u32 (pkg, name.size ());
+	pkg += name;
+	u32 (pkg, 0);
+	u32 (pkg, 100001);
+	pkg += std::string (100000, 'a') + "z!";
+	auto source = streamOf (pkg);
+	WallpaperEngine::FileSystem::Adapters::PackageAdapter adapter (PackageParser::parse (source));
+	const auto start = source->tellg ();
+	auto track = adapter.open (name);
+	CHECK (source->tellg () == start);
+	CHECK (track->get () == 'a');
+	CHECK (source->tellg () < std::streamoff (pkg.size () - 2));
+	track->seekg (-1, std::ios::end);
+	CHECK (track->get () == 'z');
+	CHECK (track->get () == std::char_traits<char>::eof ());
+    }
+}
